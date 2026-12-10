@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d16">
+  <title>NXT Control Centre</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body class="admin-body">
+  <div class="admin-shell">
+    <aside class="admin-sidebar">
+      <a class="admin-brand" href="index.html" aria-label="NXT home">NXT<span>.</span><small>CONTROL CENTRE</small></a>
+      <div class="sidebar-label">WORKSPACE</div>
+      <nav class="admin-nav" aria-label="Admin navigation">
+        <a class="active" href="#overview"><span class="nav-icon">⌂</span> Overview</a>
+        <a href="#players"><span class="nav-icon">◎</span> Players <em>Planned</em></a>
+        <a href="#creators"><span class="nav-icon">✦</span> Creators</a>
+        <a href="#tournaments"><span class="nav-icon">▤</span> Tournaments <em>Planned</em></a>
+        <a href="#partnerships"><span class="nav-icon">◇</span> Partnerships <em>Planned</em></a>
+        <a href="#shop"><span class="nav-icon">▣</span> Shop & orders</a>
+        <a href="#announcements"><span class="nav-icon">◉</span> Announcements <em>Planned</em></a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-status"><span></span><div><strong>NXT platform</strong><small>Management workspace</small></div></div>
+        <a class="back-site" href="index.html">← Back to website</a>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <header class="admin-topbar">
+        <div class="topbar-context"><span>WORKSPACE</span><strong>Administration / Overview</strong></div>
+        <div class="topbar-right"><span class="secure-indicator"><i></i> Private area</span><a href="index.html" class="topbar-site-link">View website ↗</a></div>
+      </header>
+
+      <div class="admin-content">
+        <section class="admin-welcome" id="overview">
+          <div>
+            <div class="admin-eyebrow">NXT MANAGEMENT</div>
+            <h1>Control <span>Centre.</span></h1>
+            <p>Your central workspace for the NXT creator and gaming community.</p>
+          </div>
+          <div class="welcome-mark">NXT<span>.</span></div>
+        </section>
+
+        <section class="admin-metrics" aria-label="Platform areas">
+          <a class="metric-card" href="#players"><div class="metric-top"><span>COMMUNITY</span><b>◎</b></div><strong>Players</strong><small>Player accounts & registrations</small><span class="metric-foot">Management area <i>→</i></span></a>
+          <a class="metric-card" href="#creators"><div class="metric-top"><span>CREATOR NETWORK</span><b>✦</b></div><strong>Creators</strong><small>Applications & creator profiles</small><span class="metric-foot">Review applications <i>→</i></span></a>
+          <a class="metric-card" href="#partnerships"><div class="metric-top"><span>BUSINESS</span><b>◇</b></div><strong>Partnerships</strong><small>Sponsors & collaboration enquiries</small><span class="metric-foot">Management area <i>→</i></span></a>
+          <a class="metric-card" href="#shop"><div class="metric-top"><span>NXT SUPPLY</span><b>▣</b></div><strong>Shop orders</strong><small>Orders & payment review</small><span class="metric-foot">Manage orders <i>→</i></span></a>
+        </section>
+
+        <section class="admin-section" id="access">
+          <div class="section-heading"><div><div class="admin-eyebrow">SESSION</div><h2>Admin access</h2></div><span class="section-note">Temporary access method</span></div>
+          <div class="admin-panel access-panel">
+            <div class="access-copy"><span class="access-icon">⌑</span><div><strong>Management access key</strong><p>This is the current access method. We’ll replace it with your private Supabase owner login in the security step.</p></div></div>
+            <div class="access-input"><label for="admin-key">Access key</label><input type="password" id="admin-key" placeholder="Enter current admin key" autocomplete="off"></div>
+          </div>
+        </section>
+
+        <section class="admin-section" id="players">
+          <div class="section-heading"><div><div class="admin-eyebrow">COMMUNITY</div><h2>Player management</h2></div><span class="module-status">NEXT PHASE</span></div>
+          <div class="planned-panel"><div class="planned-icon">◎</div><div><strong>Player directory</strong><p>This area is reserved for player profiles, account status, tournament history and registration management.</p></div></div>
+        </section>
+
+        <section class="admin-section" id="creators">
+          <div class="section-heading"><div><div class="admin-eyebrow">CREATOR NETWORK</div><h2>Creator applications</h2></div><span class="module-status live">AVAILABLE</span></div>
+          <div class="admin-panel">
+            <div class="panel-toolbar"><div><strong>Application queue</strong><p>Review and manage people applying to join the NXT creator network.</p></div><div class="toolbar-actions"><select id="creator-app-filter" aria-label="Filter creator applications"><option value="pending">Pending</option><option value="">All applications</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select><button type="button" class="admin-button" id="admin-load-creators-btn">Load applications <span>↗</span></button></div></div>
+            <p class="form-status admin-feedback" id="admin-creator-status"></p>
+            <div id="admin-creator-list" class="admin-list"><p class="muted">Load pending creator applications to review.</p></div>
+          </div>
+        </section>
+
+        <section class="admin-section" id="tournaments">
+          <div class="section-heading"><div><div class="admin-eyebrow">COMPETITION</div><h2>Tournament management</h2></div><span class="module-status">NEXT PHASE</span></div>
+          <div class="planned-panel"><div class="planned-icon">▤</div><div><strong>Competition operations</strong><p>This area is reserved for creating tournaments, managing entries, fixtures, results, standings and prize information.</p></div></div>
+        </section>
+
+        <section class="admin-section" id="partnerships">
+          <div class="section-heading"><div><div class="admin-eyebrow">BUSINESS DEVELOPMENT</div><h2>Sponsors & partnerships</h2></div><span class="module-status">NEXT PHASE</span></div>
+          <div class="planned-panel"><div class="planned-icon">◇</div><div><strong>Partnership pipeline</strong><p>This area is reserved for sponsor enquiries, brand collaborations, contact history and follow-up tracking.</p></div></div>
+        </section>
+
+        <section class="admin-section" id="shop">
+          <div class="section-heading"><div><div class="admin-eyebrow">NXT SUPPLY</div><h2>Shop & orders</h2></div><span class="module-status live">AVAILABLE</span></div>
+          <div class="admin-panel">
+            <div class="panel-toolbar"><div><strong>Order management</strong><p>Review incoming orders and confirm payment status.</p></div><div class="toolbar-actions"><select id="admin-shop-status-filter" aria-label="Filter shop orders"><option value="">All statuses</option><option value="pending_verification">Pending verification</option><option value="awaiting_payment">Awaiting payment</option><option value="paid">Paid</option><option value="payment_rejected">Rejected</option><option value="cancelled">Cancelled</option></select><button type="button" class="admin-button" id="admin-shop-load-btn">Load orders <span>↗</span></button></div></div>
+            <div class="revenue-strip">Confirmed shop revenue <strong id="admin-shop-revenue">R 0.00</strong></div>
+            <p class="form-status admin-feedback" id="admin-shop-status"></p>
+            <div id="admin-shop-list" class="admin-list"><p class="muted">Load shop orders to view the current queue.</p></div>
+          </div>
+        </section>
+
+        <section class="admin-section" id="registrations">
+          <div class="section-heading"><div><div class="admin-eyebrow">PAYMENTS</div><h2>Tournament registrations</h2></div><span class="module-status live">AVAILABLE</span></div>
+          <div class="admin-panel">
+            <div class="panel-toolbar"><div><strong>Registration payments</strong><p>Check submitted payment proofs and update registration status.</p></div><div class="toolbar-actions"><select id="admin-status-filter" aria-label="Filter registration payments"><option value="">All statuses</option><option value="pending_verification">Pending verification</option><option value="awaiting_payment">Awaiting payment</option><option value="paid">Paid</option><option value="payment_rejected">Rejected</option><option value="cancelled">Cancelled</option></select><button type="button" class="admin-button" id="admin-load-btn">Load registrations <span>↗</span></button><button type="button" class="admin-button secondary" id="admin-export-btn">Export CSV</button></div></div>
+            <div class="revenue-strip">Confirmed registration revenue <strong id="admin-revenue">R 0.00</strong></div>
+            <p class="form-status admin-feedback" id="admin-status"></p>
+            <div id="admin-list" class="admin-list"><p class="muted">Load registrations to view the current queue.</p></div>
+          </div>
+        </section>
+
+        <section class="admin-section" id="announcements">
+          <div class="section-heading"><div><div class="admin-eyebrow">COMMUNICATION</div><h2>Announcements</h2></div><span class="module-status">NEXT PHASE</span></div>
+          <div class="planned-panel"><div class="planned-icon">◉</div><div><strong>Community updates</strong><p>This area is reserved for publishing announcements and important updates to the NXT website and community.</p></div></div>
+        </section>
+
+        <footer class="admin-footer"><a href="index.html" class="admin-brand small">NXT<span>.</span></a><span>Private management workspace · © 2026 NXT</span><a href="index.html">Return to NXT ↗</a></footer>
+      </div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="app.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      initAdminPaymentsPage();
+      initAdminCreatorApplications();
+      initAdminShopOrders();
+    });
+  </script>
+</body>
+</html>
