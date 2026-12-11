@@ -1350,13 +1350,14 @@ async function initPlayerDashboard() {
   const loading = document.getElementById('dash-loading');
   const signedOut = document.getElementById('dash-signed-out');
   const content = document.getElementById('dash-content');
+  const root = document.getElementById('player-dash-root');
 
   if (!supabaseClient) {
     if (loading) loading.hidden = true;
     if (signedOut) {
       signedOut.hidden = false;
-      signedOut.querySelector('p').textContent =
-        'Supabase is not configured on this deployment.';
+      const p = signedOut.querySelector('p');
+      if (p) p.textContent = 'Supabase is not configured on this deployment.';
     }
     return;
   }
@@ -1372,14 +1373,11 @@ async function initPlayerDashboard() {
     return;
   }
 
-  if (content) content.hidden = false;
   if (signedOut) signedOut.hidden = true;
+  if (content) content.hidden = false;
 
   const user = session.user;
-  const emailEl = document.getElementById('dash-email');
-  if (emailEl) emailEl.textContent = user.email || '';
 
-  // Profile
   const { data: profile } = await supabaseClient
     .from('profiles')
     .select('*')
@@ -1397,9 +1395,169 @@ async function initPlayerDashboard() {
     profile?.full_name ||
     profile?.username ||
     (user.email ? user.email.split('@')[0] : 'Player');
-  const nameEl = document.getElementById('dash-display-name');
-  if (nameEl) nameEl.textContent = display;
+  const initial = (display || 'P').charAt(0).toUpperCase();
 
+  const { data: regs, error: regErr } = await supabaseClient
+    .from('registrations')
+    .select('*, tournaments(name, format, status, entry_fee, starts_at)')
+    .eq('user_id', user.id)
+    .order('created_at', { ascending: false });
+
+  const rows = !regErr && Array.isArray(regs) ? regs : [];
+  const paid = rows.filter((r) => r.payment_status === 'paid').length;
+  const pending = rows.filter((r) =>
+    ['awaiting_payment', 'payment_submitted', 'pending_verification'].includes(
+      r.payment_status
+    )
+  ).length;
+
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="dash-layout">
+      <aside class="dash-sidebar" id="dash-sidebar">
+        <div class="dash-sidebar-brand">
+          <div class="dash-avatar">${escapeHtml(initial)}</div>
+          <div>
+            <div style="font-weight:700;font-size:13px;line-height:1.2">${escapeHtml(display)}</div>
+            <span class="role-pill" style="margin-top:4px;display:inline-block">Player</span>
+          </div>
+        </div>
+
+        <div class="dash-nav-label">Account</div>
+        <button type="button" class="dash-nav-item active" data-section="overview">
+          <span class="nav-icon">◆</span> Overview
+        </button>
+        <button type="button" class="dash-nav-item" data-section="registrations">
+          <span class="nav-icon">◎</span> My tournaments
+          <span class="nav-badge">${rows.length}</span>
+        </button>
+        <button type="button" class="dash-nav-item" data-section="profile">
+          <span class="nav-icon">★</span> Profile
+        </button>
+
+        <div class="dash-nav-label">Explore</div>
+        <a class="dash-nav-item" href="tournaments.html"><span class="nav-icon">▸</span> Enter a tournament</a>
+        <a class="dash-nav-item" href="creator-dashboard.html"><span class="nav-icon">▸</span> Creator dashboard</a>
+        <a class="dash-nav-item" href="shop.html"><span class="nav-icon">▸</span> NXT Supply</a>
+        <a class="dash-nav-item" href="https://discord.gg/Bxsw3Aam2" target="_blank" rel="noreferrer"><span class="nav-icon">▸</span> Discord</a>
+
+        <div class="dash-sidebar-footer">
+          <button type="button" class="dash-nav-item" id="dash-signout">
+            <span class="nav-icon">↩</span> Sign out
+          </button>
+        </div>
+      </aside>
+
+      <main class="dash-main">
+        <section class="dash-section active" id="section-overview">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">PLAYER DASHBOARD</div>
+              <h1>Welcome, ${escapeHtml(display)}</h1>
+              <p class="muted" id="dash-email">${escapeHtml(user.email || '')}</p>
+            </div>
+            <a class="button" href="tournaments.html#register">Enter a tournament ↗</a>
+          </div>
+
+          <div class="dash-kpi-grid">
+            <div class="dash-kpi">
+              <div class="kpi-label">Registrations</div>
+              <div class="kpi-value" id="stat-total">${rows.length}</div>
+              <div class="kpi-sub">All time</div>
+            </div>
+            <div class="dash-kpi">
+              <div class="kpi-label">Confirmed</div>
+              <div class="kpi-value" id="stat-paid">${paid}</div>
+              <div class="kpi-sub">Paid entries</div>
+            </div>
+            <div class="dash-kpi">
+              <div class="kpi-label">Pending</div>
+              <div class="kpi-value" id="stat-pending">${pending}</div>
+              <div class="kpi-sub">Awaiting payment</div>
+            </div>
+            <div class="dash-kpi">
+              <div class="kpi-label">Account</div>
+              <div class="kpi-value" style="font-size:18px;padding-top:6px">Active</div>
+              <div class="kpi-sub">Signed in</div>
+            </div>
+          </div>
+
+          <div class="dash-card">
+            <div class="dash-card-header">
+              <h3>Recent registrations</h3>
+              <button type="button" class="outline" data-goto="registrations" style="font-size:12px;padding:8px 12px">View all</button>
+            </div>
+            <div id="dash-registrations-preview"></div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-registrations">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">MY TOURNAMENTS</div>
+              <h1>Registrations</h1>
+              <p class="muted">Entries linked to your account.</p>
+            </div>
+            <a class="button" href="tournaments.html#register">Enter another ↗</a>
+          </div>
+          <div id="dash-registrations" class="admin-list"></div>
+        </section>
+
+        <section class="dash-section" id="section-profile">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">PROFILE</div>
+              <h1>Player details</h1>
+              <p class="muted">Update how you appear across NXT.</p>
+            </div>
+          </div>
+          <form id="player-profile-form" class="dash-card" style="max-width:640px">
+            <div class="form-row">
+              <div class="form-group">
+                <label>Display name</label>
+                <input type="text" name="display_name" id="profile-display-name">
+              </div>
+              <div class="form-group">
+                <label>Username</label>
+                <input type="text" name="username" id="profile-username" placeholder="unique_username">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Gamertag</label>
+                <input type="text" name="gamertag" id="profile-gamertag">
+              </div>
+              <div class="form-group">
+                <label>EA ID</label>
+                <input type="text" name="ea_id" id="profile-ea-id">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Platform</label>
+                <select name="platform" id="profile-platform">
+                  <option value="">—</option>
+                  <option>PC</option>
+                  <option>PlayStation</option>
+                  <option>Xbox</option>
+                  <option>Mobile</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Discord</label>
+                <input type="text" name="discord_username" id="profile-discord">
+              </div>
+            </div>
+            <button type="submit" class="button">Save profile ↗</button>
+            <p class="form-status" id="profile-status"></p>
+          </form>
+        </section>
+      </main>
+    </div>
+  `;
+
+  // Fill profile fields
   const setVal = (id, v) => {
     const el = document.getElementById(id);
     if (el) el.value = v || '';
@@ -1411,58 +1569,70 @@ async function initPlayerDashboard() {
   setVal('profile-platform', player?.primary_platform);
   setVal('profile-discord', profile?.discord_username);
 
-  // Registrations owned by this user
-  const { data: regs, error: regErr } = await supabaseClient
-    .from('registrations')
-    .select('*, tournaments(name, format, status, entry_fee, starts_at)')
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: false });
-
-  const list = document.getElementById('dash-registrations');
-  const rows = !regErr && Array.isArray(regs) ? regs : [];
-
-  const paid = rows.filter((r) => r.payment_status === 'paid').length;
-  const pending = rows.filter((r) =>
-    ['awaiting_payment', 'payment_submitted', 'pending_verification'].includes(
-      r.payment_status
-    )
-  ).length;
-  setText('stat-total', String(rows.length));
-  setText('stat-paid', String(paid));
-  setText('stat-pending', String(pending));
-
-  if (list) {
-    if (!rows.length) {
+  function renderRegCards(targetId, limit) {
+    const list = document.getElementById(targetId);
+    if (!list) return;
+    const slice = typeof limit === 'number' ? rows.slice(0, limit) : rows;
+    if (!slice.length) {
       list.innerHTML =
-        '<div class="panel"><p class="muted" style="margin:0">No tournament registrations linked to this account yet. <a href="tournaments.html#register" style="color:var(--blue2)">Enter a tournament</a> while signed in.</p></div>';
-    } else {
-      list.innerHTML = rows
-        .map((r) => {
-          const t = r.tournaments || {};
-          const fee = Number(r.payment_amount) || 0;
-          return `
-        <article class="event-card">
-          <div class="event-status">${escapeHtml(statusLabel(r.payment_status))}</div>
-          <h3>${escapeHtml(t.name || 'Tournament')}</h3>
-          <p class="muted" style="font-size:13px">
-            ${escapeHtml(r.gamertag || '')} · ${escapeHtml(r.platform || '')}<br>
-            Ref ${escapeHtml(r.registration_id || '')}<br>
-            ${fee >= 0.01 ? 'R ' + fee.toFixed(2) : 'Free'} · ${escapeHtml(r.payment_method || '')}
-          </p>
-          <a class="button outline" href="tournaments.html">View tournaments</a>
-        </article>`;
-        })
-        .join('');
+        '<div class="dash-empty"><p>No tournament registrations linked to this account yet.</p><a class="button" href="tournaments.html#register">Enter a tournament ↗</a></div>';
+      return;
     }
+    list.innerHTML = slice
+      .map((r) => {
+        const t = r.tournaments || {};
+        const fee = Number(r.payment_amount) || 0;
+        const st = String(r.payment_status || '').toLowerCase();
+        let statusClass = 'pending';
+        if (st === 'paid') statusClass = 'paid';
+        else if (st.includes('reject') || st === 'cancelled') statusClass = 'rejected';
+        return `
+        <article class="panel admin-reg-card" style="margin-bottom:12px">
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;justify-content:space-between">
+            <div>
+              <span class="dash-status ${statusClass}">${escapeHtml(statusLabel(r.payment_status))}</span>
+              <h3 style="margin:8px 0 4px;font-size:16px">${escapeHtml(t.name || 'Tournament')}</h3>
+              <p class="muted" style="margin:0;font-size:13px">
+                ${escapeHtml(r.gamertag || '')} · ${escapeHtml(r.platform || '')}<br>
+                Ref ${escapeHtml(r.registration_id || '')} ·
+                ${fee >= 0.01 ? 'R ' + fee.toFixed(2) : 'Free'} · ${escapeHtml(r.payment_method || '')}
+              </p>
+            </div>
+            <a class="button outline" href="tournaments.html">View</a>
+          </div>
+        </article>`;
+      })
+      .join('');
   }
 
-  const signOutBtn = document.getElementById('dash-signout');
-  if (signOutBtn) {
-    signOutBtn.onclick = async () => {
-      await supabaseClient.auth.signOut();
-      location.href = 'player-login.html';
-    };
+  renderRegCards('dash-registrations');
+  renderRegCards('dash-registrations-preview', 3);
+
+  // Nav
+  const sidebar = document.getElementById('dash-sidebar');
+  const toggle = document.getElementById('dash-mobile-toggle');
+  if (toggle) {
+    toggle.style.display = '';
+    toggle.onclick = () => sidebar?.classList.toggle('open');
   }
+  function showSection(id) {
+    content.querySelectorAll('.dash-section').forEach((s) => s.classList.toggle('active', s.id === 'section-' + id));
+    content.querySelectorAll('.dash-nav-item[data-section]').forEach((i) =>
+      i.classList.toggle('active', i.getAttribute('data-section') === id)
+    );
+    sidebar?.classList.remove('open');
+  }
+  content.querySelectorAll('.dash-nav-item[data-section]').forEach((btn) => {
+    btn.addEventListener('click', () => showSection(btn.getAttribute('data-section')));
+  });
+  content.querySelectorAll('[data-goto]').forEach((btn) => {
+    btn.addEventListener('click', () => showSection(btn.getAttribute('data-goto')));
+  });
+
+  document.getElementById('dash-signout')?.addEventListener('click', async () => {
+    await supabaseClient.auth.signOut();
+    location.href = 'player-login.html';
+  });
 
   const profileForm = document.getElementById('player-profile-form');
   if (profileForm) {
@@ -1489,8 +1659,6 @@ async function initPlayerDashboard() {
         if (plErr) throw plErr;
         if (status) status.textContent = 'Profile saved.';
         notice('Profile saved.');
-        const dn = document.getElementById('dash-display-name');
-        if (dn) dn.textContent = values.display_name || display;
       } catch (err) {
         if (status) status.textContent = err.message || 'Could not save profile.';
         notice(err.message || 'Could not save profile.');
@@ -1528,10 +1696,10 @@ function initAdminPaymentsPage() {
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || 'Load failed');
       lastRows = payload.registrations || [];
-      setText(
-        'admin-revenue',
-        'R ' + (Number(payload.total_confirmed_revenue) || 0).toFixed(2)
-      );
+      const revAmt = Number(payload.total_confirmed_revenue) || 0;
+      setText('admin-revenue', 'R ' + revAmt.toFixed(2));
+      const kpiRev = document.getElementById('kpi-revenue');
+      if (kpiRev) kpiRev.textContent = 'R ' + revAmt.toFixed(0);
       if (statusEl) statusEl.textContent = `${lastRows.length} registration(s)`;
       renderAdminRows(lastRows, key);
     } catch (err) {
@@ -1708,7 +1876,7 @@ async function initCreatorDashboardV2() {
   const { data: { session } } = await supabaseClient.auth.getSession();
   if (!session) {
     root.innerHTML = `
-      <div class="panel" style="padding:28px;text-align:center">
+      <div class="panel" style="padding:36px;text-align:center;margin:24px 0">
         <div class="eyebrow">CREATOR PORTAL</div>
         <h2 style="margin:10px 0">Sign in to manage tournaments</h2>
         <p class="muted">Use the creator login with your NXT account.</p>
@@ -1721,7 +1889,6 @@ async function initCreatorDashboardV2() {
   const user = session.user;
   const token = session.access_token;
 
-  // Ensure profile + optional creator role display
   const { data: profile } = await supabaseClient
     .from('profiles')
     .select('*')
@@ -1738,161 +1905,274 @@ async function initCreatorDashboardV2() {
     profile?.display_name ||
     profile?.full_name ||
     (user.email ? user.email.split('@')[0] : 'Creator');
+  const initial = (display || 'C').charAt(0).toUpperCase();
 
   root.innerHTML = `
-    <div class="dashboard-welcome panel">
-      <div class="eyebrow">CREATOR DASHBOARD</div>
-      <h1 style="margin:8px 0 4px;font-size:28px">Hey, ${escapeHtml(display)}</h1>
-      <p class="muted" style="margin:0">${escapeHtml(user.email || '')}
-
-        ${roles.length ? ' · roles: ' + escapeHtml(roles.join(', ')) : ''}</p>
-      <div class="dashboard-actions">
-        <a class="button outline" href="player-dashboard.html">Player dashboard</a>
-        <button type="button" class="outline" id="creator-signout-v2">Sign out</button>
-      </div>
-      <div class="dashboard-note" style="margin-top:14px">
-        To create tournaments you need a <strong>creator</strong> or <strong>organiser</strong> role
-        (or an approved creator profile). Admins can grant roles in SQL — see PLATFORM.md.
-      </div>
-    </div>
-
-    <div class="grid-2" style="margin-top:24px;align-items:start">
-      <form id="create-tournament-form" class="panel">
-        <div class="tag">New competition</div>
-        <h3 style="margin:10px 0 14px">Create tournament</h3>
-        <div class="form-group">
-          <label>Tournament name</label>
-          <input name="name" required placeholder="e.g. Teazers R6 Open">
-        </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label>Game</label>
-            <select name="game_slug" id="create-game-select">
-              <option value="">Select game…</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Format</label>
-            <select name="format">
-              <option>Single elimination</option>
-              <option>Double elimination</option>
-              <option>Round robin</option>
-              <option>Groups + knockout</option>
-              <option>League</option>
-              <option>Custom</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label>Entry fee (ZAR)</label>
-            <input type="number" name="entry_fee" min="0" step="1" value="0">
-          </div>
-          <div class="form-group">
-            <label>Max players</label>
-            <input type="number" name="max_players" min="2" step="1" placeholder="e.g. 32">
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label>Platform</label>
-            <select name="platform">
-              <option>PC</option>
-              <option>PlayStation</option>
-              <option>Xbox</option>
-              <option>Mobile</option>
-              <option>Cross-play</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Region</label>
-            <input name="region" placeholder="South Africa" value="South Africa">
-          </div>
-        </div>
-        <div class="form-group">
-          <label>Description</label>
-          <textarea name="description" rows="3" placeholder="What players should know"></textarea>
-        </div>
-        <div class="form-group">
-          <label>Rules (optional)</label>
-          <textarea name="rules" rows="3" placeholder="Eligibility, forfeit, dispute rules"></textarea>
-        </div>
-        <div class="form-group">
-          <label>Prize description (optional)</label>
-          <input name="prize_description" placeholder="e.g. R2000 prize pool">
-        </div>
-        <div class="form-group">
-          <label>Publish status</label>
-          <select name="status">
-            <option value="draft">Save as draft</option>
-            <option value="open">Open registrations now</option>
-          </select>
-        </div>
-        <button type="submit" class="button" style="width:100%;padding:14px">Create tournament ↗</button>
-        <p class="form-status" id="create-tournament-status"></p>
-      </form>
-
-      <div>
-        <div class="sectionhead" style="margin-bottom:12px">
+    <div class="dash-layout">
+      <aside class="dash-sidebar" id="dash-sidebar">
+        <div class="dash-sidebar-brand">
+          <div class="dash-avatar">${escapeHtml(initial)}</div>
           <div>
-            <div class="kicker">Your events</div>
-            <h2 style="font-size:20px;margin:0">Tournaments you organise</h2>
+            <div style="font-weight:700;font-size:13px;line-height:1.2">${escapeHtml(display)}</div>
+            <span class="role-pill" style="margin-top:4px;display:inline-block">Creator</span>
           </div>
-        </div>
-        <div id="creator-tournaments-list" class="admin-list">
-          <p class="muted">Loading…</p>
         </div>
 
-        <div class="panel" style="margin-top:20px" id="fixture-manager">
-          <div class="tag">Fixtures</div>
-          <h3 style="margin:10px 0 12px">Add match</h3>
-          <p class="muted" style="font-size:13px;margin:0 0 12px">Requires <code>fixtures.sql</code>. Select a tournament you organise.</p>
-          <div class="form-group">
-            <label>Tournament ID</label>
-            <input type="number" id="fixture-tournament-id" placeholder="From your list above">
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label>Player 1</label>
-              <input id="fixture-p1" placeholder="Name / gamertag">
-            </div>
-            <div class="form-group">
-              <label>Player 2</label>
-              <input id="fixture-p2" placeholder="Name / gamertag">
-            </div>
-          </div>
-          <div class="form-row">
-            <div class="form-group">
-              <label>Round</label>
-              <input id="fixture-round" placeholder="e.g. Semi-final">
-            </div>
-            <div class="form-group">
-              <label>Match #</label>
-              <input type="number" id="fixture-num" placeholder="1">
-            </div>
-          </div>
-          <button type="button" class="button" id="fixture-create-btn" style="width:100%">Create match ↗</button>
-          <p class="form-status" id="fixture-status"></p>
-          <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
-          <h3 style="margin:0 0 12px;font-size:16px">Record result</h3>
-          <div class="form-group"><label>Match ID</label><input id="result-match-id" placeholder="UUID from fixtures list"></div>
-          <div class="form-row">
-            <div class="form-group"><label>P1 score</label><input type="number" id="result-p1" value="0"></div>
-            <div class="form-group"><label>P2 score</label><input type="number" id="result-p2" value="0"></div>
-          </div>
-          <button type="button" class="button outline" id="result-save-btn" style="width:100%">Save result ↗</button>
-          <p class="form-status" id="result-status"></p>
+        <div class="dash-nav-label">Workspace</div>
+        <button type="button" class="dash-nav-item active" data-section="overview">
+          <span class="nav-icon">◆</span> Overview
+        </button>
+        <button type="button" class="dash-nav-item" data-section="tournaments">
+          <span class="nav-icon">◎</span> My tournaments
+        </button>
+        <button type="button" class="dash-nav-item" data-section="create">
+          <span class="nav-icon">＋</span> Create tournament
+        </button>
+        <button type="button" class="dash-nav-item" data-section="fixtures">
+          <span class="nav-icon">▣</span> Fixtures
+        </button>
+
+        <div class="dash-nav-label">Links</div>
+        <a class="dash-nav-item" href="player-dashboard.html"><span class="nav-icon">▸</span> Player dashboard</a>
+        <a class="dash-nav-item" href="creators.html"><span class="nav-icon">▸</span> Creator roster</a>
+        <a class="dash-nav-item" href="collab.html"><span class="nav-icon">▸</span> Collab board</a>
+        <a class="dash-nav-item" href="tournaments.html"><span class="nav-icon">▸</span> Browse tournaments</a>
+
+        <div class="dash-sidebar-footer">
+          <button type="button" class="dash-nav-item" id="creator-signout-v2">
+            <span class="nav-icon">↩</span> Sign out
+          </button>
         </div>
-      </div>
+      </aside>
+
+      <main class="dash-main">
+        <section class="dash-section active" id="section-overview">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">CREATOR DASHBOARD</div>
+              <h1>Hey, ${escapeHtml(display)}</h1>
+              <p class="muted">${escapeHtml(user.email || '')}${roles.length ? ' · ' + escapeHtml(roles.join(', ')) : ''}</p>
+            </div>
+          </div>
+
+          <div class="dash-kpi-grid">
+            <div class="dash-kpi">
+              <div class="kpi-label">Your events</div>
+              <div class="kpi-value" id="kpi-my-events">—</div>
+              <div class="kpi-sub">Tournaments you organise</div>
+            </div>
+            <div class="dash-kpi">
+              <div class="kpi-label">Open</div>
+              <div class="kpi-value" id="kpi-open">—</div>
+              <div class="kpi-sub">Accepting registrations</div>
+            </div>
+            <div class="dash-kpi">
+              <div class="kpi-label">Drafts</div>
+              <div class="kpi-value" id="kpi-drafts">—</div>
+              <div class="kpi-sub">Not published yet</div>
+            </div>
+            <div class="dash-kpi">
+              <div class="kpi-label">Session</div>
+              <div class="kpi-value" style="font-size:18px;padding-top:6px">Live</div>
+              <div class="kpi-sub">Signed in</div>
+            </div>
+          </div>
+
+          <div class="dash-grid-2">
+            <div class="dash-card">
+              <div class="dash-card-header"><h3>Quick actions</h3></div>
+              <div class="dashboard-actions" style="margin-top:0">
+                <button type="button" class="button" data-goto="create">Create tournament ↗</button>
+                <button type="button" class="outline" data-goto="tournaments">View my events</button>
+                <button type="button" class="outline" data-goto="fixtures">Manage fixtures</button>
+              </div>
+            </div>
+            <div class="dash-card">
+              <div class="dash-card-header"><h3>Role note</h3></div>
+              <p class="muted" style="font-size:13px;margin:0;line-height:1.6">
+                Creating tournaments requires a <strong>creator</strong> or <strong>organiser</strong> role
+                (or an approved creator profile). Admins grant roles in SQL — see PLATFORM.md.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-tournaments">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">YOUR EVENTS</div>
+              <h1>Tournaments you organise</h1>
+              <p class="muted">Open, close and review events you created.</p>
+            </div>
+            <button type="button" class="button" data-goto="create">New tournament ↗</button>
+          </div>
+          <div class="dash-card">
+            <div id="creator-tournaments-list" class="admin-list">
+              <p class="muted">Loading…</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-create">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">NEW COMPETITION</div>
+              <h1>Create tournament</h1>
+              <p class="muted">Set format, fees and publish when ready.</p>
+            </div>
+          </div>
+          <div class="dash-card" style="max-width:720px">
+            <form id="create-tournament-form">
+              <div class="form-group">
+                <label>Tournament name</label>
+                <input name="name" required placeholder="e.g. Teazers R6 Open">
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Game</label>
+                  <select name="game_slug" id="create-game-select">
+                    <option value="">Select game…</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Format</label>
+                  <select name="format">
+                    <option>Single elimination</option>
+                    <option>Double elimination</option>
+                    <option>Round robin</option>
+                    <option>Groups + knockout</option>
+                    <option>League</option>
+                    <option>Custom</option>
+                  </select>
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Entry fee (ZAR)</label>
+                  <input type="number" name="entry_fee" min="0" step="1" value="0">
+                </div>
+                <div class="form-group">
+                  <label>Max players</label>
+                  <input type="number" name="max_players" min="2" step="1" placeholder="e.g. 32">
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label>Platform</label>
+                  <select name="platform">
+                    <option>PC</option>
+                    <option>PlayStation</option>
+                    <option>Xbox</option>
+                    <option>Mobile</option>
+                    <option>Cross-play</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label>Region</label>
+                  <input name="region" placeholder="South Africa" value="South Africa">
+                </div>
+              </div>
+              <div class="form-group">
+                <label>Description</label>
+                <textarea name="description" rows="3" placeholder="What players should know"></textarea>
+              </div>
+              <div class="form-group">
+                <label>Rules (optional)</label>
+                <textarea name="rules" rows="3" placeholder="Eligibility, forfeit, dispute rules"></textarea>
+              </div>
+              <div class="form-group">
+                <label>Prize description (optional)</label>
+                <input name="prize_description" placeholder="e.g. R2000 prize pool">
+              </div>
+              <div class="form-group">
+                <label>Publish status</label>
+                <select name="status">
+                  <option value="draft">Save as draft</option>
+                  <option value="open">Open registrations now</option>
+                </select>
+              </div>
+              <button type="submit" class="button" style="width:100%;padding:14px">Create tournament ↗</button>
+              <p class="form-status" id="create-tournament-status"></p>
+            </form>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-fixtures">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">MATCHES</div>
+              <h1>Fixture manager</h1>
+              <p class="muted">Add matches and record results for your events.</p>
+            </div>
+          </div>
+          <div class="dash-card" id="fixture-manager" style="max-width:640px">
+            <p class="muted" style="font-size:13px;margin:0 0 12px">Requires <code>fixtures.sql</code>. Select a tournament you organise.</p>
+            <div class="form-group">
+              <label>Tournament ID</label>
+              <input type="number" id="fixture-tournament-id" placeholder="From your list">
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Player 1</label>
+                <input id="fixture-p1" placeholder="Name / gamertag">
+              </div>
+              <div class="form-group">
+                <label>Player 2</label>
+                <input id="fixture-p2" placeholder="Name / gamertag">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Round</label>
+                <input id="fixture-round" placeholder="e.g. Semi-final">
+              </div>
+              <div class="form-group">
+                <label>Match #</label>
+                <input type="number" id="fixture-num" placeholder="1">
+              </div>
+            </div>
+            <button type="button" class="button" id="fixture-create-btn" style="width:100%">Create match ↗</button>
+            <p class="form-status" id="fixture-status"></p>
+            <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+            <h3 style="margin:0 0 12px;font-size:16px">Record result</h3>
+            <div class="form-group"><label>Match ID</label><input id="result-match-id" placeholder="UUID from fixtures list"></div>
+            <div class="form-row">
+              <div class="form-group"><label>P1 score</label><input type="number" id="result-p1" value="0"></div>
+              <div class="form-group"><label>P2 score</label><input type="number" id="result-p2" value="0"></div>
+            </div>
+            <button type="button" class="button outline" id="result-save-btn" style="width:100%">Save result ↗</button>
+            <p class="form-status" id="result-status"></p>
+          </div>
+        </section>
+      </main>
     </div>
   `;
+
+  // Sidebar nav
+  const sidebar = document.getElementById('dash-sidebar');
+  const toggle = document.getElementById('dash-mobile-toggle');
+  if (toggle) {
+    toggle.style.display = '';
+    toggle.onclick = () => sidebar?.classList.toggle('open');
+  }
+  function showSection(id) {
+    root.querySelectorAll('.dash-section').forEach((s) => s.classList.toggle('active', s.id === 'section-' + id));
+    root.querySelectorAll('.dash-nav-item[data-section]').forEach((i) => i.classList.toggle('active', i.getAttribute('data-section') === id));
+    sidebar?.classList.remove('open');
+  }
+  root.querySelectorAll('.dash-nav-item[data-section]').forEach((btn) => {
+    btn.addEventListener('click', () => showSection(btn.getAttribute('data-section')));
+  });
+  root.querySelectorAll('[data-goto]').forEach((btn) => {
+    btn.addEventListener('click', () => showSection(btn.getAttribute('data-goto')));
+  });
 
   document.getElementById('creator-signout-v2')?.addEventListener('click', async () => {
     await supabaseClient.auth.signOut();
     location.href = 'creator-login.html';
   });
 
-  // Load games into select
+  // Load games
   try {
     const gRes = await fetch('/api/tournaments', {
       method: 'POST',
@@ -1929,144 +2209,53 @@ async function initCreatorDashboardV2() {
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || 'Could not load');
       const rows = payload.tournaments || [];
+      const openCount = rows.filter((t) => t.status === 'open').length;
+      const draftCount = rows.filter((t) => t.status === 'draft').length;
+      const setKpi = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+      setKpi('kpi-my-events', rows.length);
+      setKpi('kpi-open', openCount);
+      setKpi('kpi-drafts', draftCount);
+
       if (!rows.length) {
         list.innerHTML =
-          '<div class="panel"><p class="muted" style="margin:0">No tournaments yet. Create one on the left.</p></div>';
+          '<div class="dash-empty"><p>No tournaments yet. Create one from the Create tab.</p><button type="button" class="button" data-goto="create">Create tournament ↗</button></div>';
+        list.querySelector('[data-goto]')?.addEventListener('click', () => showSection('create'));
         return;
       }
       list.innerHTML = rows
         .map((t) => {
           const fee = Number(t.entry_fee) || 0;
+          const st = String(t.status || 'draft').toLowerCase();
           return `
-          <article class="panel admin-reg-card">
-            <div class="tag">${escapeHtml(String(t.status || 'draft').toUpperCase())}</div>
-            <h3 style="margin:8px 0 4px;font-size:16px">${escapeHtml(t.name)}</h3>
-            <p class="muted" style="margin:0;font-size:13px">
-              ${escapeHtml(t.format || 'Format TBA')} · ${fee >= 1 ? 'R ' + fee.toFixed(0) : 'Free'}
-              ${t.max_players ? ' · max ' + t.max_players : ''}<br>
-              ${escapeHtml(t.platform || '')} ${t.region ? '· ' + escapeHtml(t.region) : ''}
-            </p>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-              ${
-                t.status === 'draft'
-                  ? `<button type="button" class="button" data-set-status="open" data-id="${t.id}">Open registrations</button>`
-                  : ''
-              }
-              ${
-                t.status === 'open'
-                  ? `<button type="button" class="outline" data-set-status="closed" data-id="${t.id}">Close registration</button>`
-                  : ''
-              }
-              <a class="button outline" href="tournaments.html">View public list</a>
+          <article class="panel admin-reg-card" style="margin-bottom:12px">
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between">
+              <div>
+                <span class="dash-status ${escapeHtml(st)}">${escapeHtml(String(t.status || 'draft').toUpperCase())}</span>
+                <h3 style="margin:8px 0 4px;font-size:16px">${escapeHtml(t.name)}</h3>
+                <p class="muted" style="margin:0;font-size:13px">
+                  ID ${escapeHtml(String(t.id))} · ${escapeHtml(t.format || '')} ·
+                  ${fee >= 0.01 ? 'R ' + fee.toFixed(2) : 'Free'} · ${escapeHtml(t.platform || '')}
+                </p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <a class="button outline" href="tournament.html?id=${encodeURIComponent(t.id)}">Open</a>
+              </div>
             </div>
           </article>`;
         })
         .join('');
-
-      list.querySelectorAll('[data-set-status]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          btn.disabled = true;
-          try {
-            const res2 = await fetch('/api/tournaments', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify({
-                action: 'set_status',
-                tournament_id: Number(btn.getAttribute('data-id')),
-                status: btn.getAttribute('data-set-status'),
-              }),
-            });
-            const p = await res2.json();
-            if (!res2.ok) throw new Error(p.error || 'Update failed');
-            notice('Tournament updated');
-            refreshMine();
-          } catch (err) {
-            notice(err.message || 'Update failed');
-            btn.disabled = false;
-          }
-        });
-      });
     } catch (err) {
-      list.innerHTML = `<p class="muted">${escapeHtml(err.message || 'Failed to load')}</p>`;
+      list.innerHTML = `<div class="dash-empty"><p>${escapeHtml(err.message || 'Could not load tournaments')}</p></div>`;
     }
   }
 
   await refreshMine();
 
-  document.getElementById('fixture-create-btn')?.addEventListener('click', async () => {
-    const status = document.getElementById('fixture-status');
-    const tournament_id = Number(document.getElementById('fixture-tournament-id')?.value);
-    if (!tournament_id) {
-      if (status) status.textContent = 'Enter a tournament ID from your list.';
-      return;
-    }
-    if (status) status.textContent = 'Creating…';
-    try {
-      const res = await fetch('/api/matches', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          action: 'create',
-          tournament_id,
-          player1_name: document.getElementById('fixture-p1')?.value,
-          player2_name: document.getElementById('fixture-p2')?.value,
-          round_label: document.getElementById('fixture-round')?.value,
-          match_number: document.getElementById('fixture-num')?.value,
-        }),
-      });
-      const payload = await res.json();
-      if (!res.ok) throw new Error(payload.error || 'Failed');
-      if (status) status.textContent = 'Match created: ' + (payload.match?.id || 'ok');
-      notice('Match created');
-    } catch (err) {
-      if (status) status.textContent = err.message || 'Failed';
-      notice(err.message || 'Could not create match');
-    }
-  });
-
-  document.getElementById('result-save-btn')?.addEventListener('click', async () => {
-    const status = document.getElementById('result-status');
-    const match_id = document.getElementById('result-match-id')?.value?.trim();
-    if (!match_id) {
-      if (status) status.textContent = 'Match ID required.';
-      return;
-    }
-    if (status) status.textContent = 'Saving…';
-    try {
-      const res = await fetch('/api/matches', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          action: 'update_result',
-          match_id,
-          player1_score: Number(document.getElementById('result-p1')?.value),
-          player2_score: Number(document.getElementById('result-p2')?.value),
-        }),
-      });
-      const payload = await res.json();
-      if (!res.ok) throw new Error(payload.error || 'Failed');
-      if (status) status.textContent = 'Result saved.';
-      notice('Result saved');
-    } catch (err) {
-      if (status) status.textContent = err.message || 'Failed';
-      notice(err.message || 'Could not save result');
-    }
-  });
-
   const form = document.getElementById('create-tournament-form');
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const status = document.getElementById('create-tournament-status');
-    const btn = form.querySelector('[type="submit"]');
+    const btn = form.querySelector('button[type="submit"]');
     const values = Object.fromEntries(new FormData(form).entries());
     if (btn) btn.disabled = true;
     if (status) status.textContent = 'Creating…';
@@ -2098,6 +2287,7 @@ async function initCreatorDashboardV2() {
       notice(payload.message || 'Tournament created');
       form.reset();
       refreshMine();
+      showSection('tournaments');
     } catch (err) {
       if (status) status.textContent = err.message || 'Failed';
       notice(err.message || 'Could not create tournament');
@@ -2105,10 +2295,64 @@ async function initCreatorDashboardV2() {
       if (btn) btn.disabled = false;
     }
   });
+
+  // Fixture handlers (same as before)
+  document.getElementById('fixture-create-btn')?.addEventListener('click', async () => {
+    const status = document.getElementById('fixture-status');
+    const tournament_id = document.getElementById('fixture-tournament-id')?.value;
+    const p1 = document.getElementById('fixture-p1')?.value?.trim();
+    const p2 = document.getElementById('fixture-p2')?.value?.trim();
+    const round = document.getElementById('fixture-round')?.value?.trim();
+    const match_number = document.getElementById('fixture-num')?.value;
+    if (status) status.textContent = 'Creating…';
+    try {
+      const res = await fetch('/api/matches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          action: 'create',
+          tournament_id: tournament_id ? Number(tournament_id) : undefined,
+          player1_name: p1,
+          player2_name: p2,
+          round_label: round,
+          match_number: match_number ? Number(match_number) : undefined,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || 'Failed');
+      if (status) status.textContent = payload.message || 'Match created.';
+      notice(payload.message || 'Match created');
+    } catch (err) {
+      if (status) status.textContent = err.message || 'Failed';
+    }
+  });
+
+  document.getElementById('result-save-btn')?.addEventListener('click', async () => {
+    const status = document.getElementById('result-status');
+    const match_id = document.getElementById('result-match-id')?.value?.trim();
+    const p1 = document.getElementById('result-p1')?.value;
+    const p2 = document.getElementById('result-p2')?.value;
+    if (status) status.textContent = 'Saving…';
+    try {
+      const res = await fetch('/api/matches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          action: 'result',
+          match_id,
+          player1_score: Number(p1) || 0,
+          player2_score: Number(p2) || 0,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || 'Failed');
+      if (status) status.textContent = payload.message || 'Result saved.';
+      notice(payload.message || 'Result saved');
+    } catch (err) {
+      if (status) status.textContent = err.message || 'Failed';
+    }
+  });
 }
-
-
-
 
 // =====================================================
 // TOURNAMENT DETAIL + CREATOR APPLY
@@ -2447,8 +2691,11 @@ function initAdminShopOrders() {
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || 'Load failed');
       const rows = payload.orders || [];
+      const shopRev = Number(payload.revenue || 0);
       const rev = document.getElementById('admin-shop-revenue');
-      if (rev) rev.textContent = 'R ' + Number(payload.revenue || 0).toFixed(2);
+      if (rev) rev.textContent = 'R ' + shopRev.toFixed(2);
+      const kpiShop = document.getElementById('kpi-shop-revenue');
+      if (kpiShop) kpiShop.textContent = 'R ' + shopRev.toFixed(0);
       if (statusEl) statusEl.textContent = `${rows.length} order(s)`;
       if (!rows.length) {
         list.innerHTML = '<p class="muted">No shop orders for this filter.</p>';
