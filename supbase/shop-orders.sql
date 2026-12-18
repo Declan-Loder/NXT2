@@ -21,8 +21,16 @@ CREATE TABLE IF NOT EXISTS public.shop_orders (
                         'pending_verification',
                         'paid',
                         'payment_rejected',
-                        'cancelled'
+                        'cancelled',
+                        'refunded'
                       )),
+  fulfillment_status  text NOT NULL DEFAULT 'unfulfilled'
+                      CHECK (fulfillment_status IN ('unfulfilled', 'processing', 'shipped', 'delivered', 'cancelled')),
+  tracking_reference  text,
+  fulfilled_at        timestamptz,
+  refund_status       text NOT NULL DEFAULT 'not_requested'
+                      CHECK (refund_status IN ('not_requested', 'requested', 'approved', 'rejected', 'refunded')),
+  refund_note         text,
   proof_storage_path  text,
   proof_file_name     text,
   proof_content_type  text,
@@ -33,6 +41,33 @@ CREATE TABLE IF NOT EXISTS public.shop_orders (
   created_at          timestamptz NOT NULL DEFAULT now(),
   updated_at          timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE public.shop_orders
+  ADD COLUMN IF NOT EXISTS fulfillment_status text NOT NULL DEFAULT 'unfulfilled',
+  ADD COLUMN IF NOT EXISTS tracking_reference text,
+  ADD COLUMN IF NOT EXISTS fulfilled_at timestamptz,
+  ADD COLUMN IF NOT EXISTS refund_status text NOT NULL DEFAULT 'not_requested',
+  ADD COLUMN IF NOT EXISTS refund_note text;
+
+ALTER TABLE public.shop_orders
+  DROP CONSTRAINT IF EXISTS shop_orders_payment_status_check,
+  ADD CONSTRAINT shop_orders_payment_status_check
+    CHECK (payment_status IN (
+      'awaiting_payment',
+      'pending_verification',
+      'paid',
+      'payment_rejected',
+      'cancelled',
+      'refunded'
+    ));
+
+ALTER TABLE public.shop_orders
+  DROP CONSTRAINT IF EXISTS shop_orders_fulfillment_status_check,
+  ADD CONSTRAINT shop_orders_fulfillment_status_check
+    CHECK (fulfillment_status IN ('unfulfilled', 'processing', 'shipped', 'delivered', 'cancelled')),
+  DROP CONSTRAINT IF EXISTS shop_orders_refund_status_check,
+  ADD CONSTRAINT shop_orders_refund_status_check
+    CHECK (refund_status IN ('not_requested', 'requested', 'approved', 'rejected', 'refunded'));
 
 CREATE INDEX IF NOT EXISTS idx_shop_orders_status
   ON public.shop_orders (payment_status);

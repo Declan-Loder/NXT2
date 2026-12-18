@@ -147,6 +147,44 @@ CREATE TABLE IF NOT EXISTS public.creator_profiles (
   updated_at        timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.creator_profiles
+  ALTER COLUMN verification_status SET DEFAULT 'pending';
+
+CREATE TABLE IF NOT EXISTS public.creator_opportunities (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title            text NOT NULL,
+  opportunity_type text NOT NULL CHECK (opportunity_type IN ('partnership', 'sponsorship', 'campaign')),
+  description      text NOT NULL,
+  requirements     text,
+  contact_url      text,
+  closes_at        timestamptz,
+  is_published     boolean NOT NULL DEFAULT false,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.creator_campaigns (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title           text NOT NULL,
+  description     text NOT NULL,
+  requirements    text,
+  starts_at       timestamptz,
+  ends_at         timestamptz,
+  is_published    boolean NOT NULL DEFAULT false,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
+);
+
+DROP TRIGGER IF EXISTS trg_creator_opportunities_updated ON public.creator_opportunities;
+CREATE TRIGGER trg_creator_opportunities_updated
+  BEFORE UPDATE ON public.creator_opportunities
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_creator_campaigns_updated ON public.creator_campaigns;
+CREATE TRIGGER trg_creator_campaigns_updated
+  BEFORE UPDATE ON public.creator_campaigns
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
 -- ------------------------------------------------------------
 -- GAMES (admin-managed, not hardcoded)
 -- ------------------------------------------------------------
@@ -243,6 +281,13 @@ CREATE TABLE IF NOT EXISTS public.announcements (
   created_at      timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public read announcements" ON public.announcements;
+CREATE POLICY "Public read announcements"
+  ON public.announcements FOR SELECT
+  USING (visibility = 'public');
+
 -- ------------------------------------------------------------
 -- AUDIT (general platform actions; payment_audit_log already exists)
 -- ------------------------------------------------------------
@@ -283,14 +328,17 @@ ALTER TABLE public.player_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.gaming_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.creator_profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.creator_applications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.creator_opportunities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.creator_campaigns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.games ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 
--- Profiles: public read of active accounts; users update own
+-- Profiles contain private account data such as email; only the owner may read.
 DROP POLICY IF EXISTS "Public read active profiles" ON public.profiles;
-CREATE POLICY "Public read active profiles"
+DROP POLICY IF EXISTS "Users read own profile" ON public.profiles;
+CREATE POLICY "Users read own profile"
   ON public.profiles FOR SELECT
-  USING (account_status = 'active');
+  USING (auth.uid() = id);
 
 DROP POLICY IF EXISTS "Users update own profile" ON public.profiles;
 CREATE POLICY "Users update own profile"
@@ -303,17 +351,23 @@ CREATE POLICY "Users insert own profile"
   ON public.profiles FOR INSERT
   WITH CHECK (auth.uid() = id);
 
+REVOKE INSERT, UPDATE, DELETE ON public.profiles FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.profiles TO authenticated;
+GRANT INSERT (
+  id, username, display_name, full_name, country, avatar_url, bio, discord_username
+) ON public.profiles TO authenticated;
+GRANT UPDATE (
+  username, display_name, full_name, country, avatar_url, bio, discord_username, updated_at
+) ON public.profiles TO authenticated;
+
 -- Roles: users can read own roles
 DROP POLICY IF EXISTS "Users read own roles" ON public.user_roles;
 CREATE POLICY "Users read own roles"
   ON public.user_roles FOR SELECT
   USING (auth.uid() = user_id);
 
--- Player profiles
+-- Player profiles and gaming account identifiers are private to their owner.
 DROP POLICY IF EXISTS "Public read player profiles" ON public.player_profiles;
-CREATE POLICY "Public read player profiles"
-  ON public.player_profiles FOR SELECT USING (true);
-
 DROP POLICY IF EXISTS "Users manage own player profile" ON public.player_profiles;
 CREATE POLICY "Users manage own player profile"
   ON public.player_profiles FOR ALL
@@ -328,24 +382,57 @@ CREATE POLICY "Users manage own gaming accounts"
   WITH CHECK (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS "Public read gaming accounts" ON public.gaming_accounts;
-CREATE POLICY "Public read gaming accounts"
-  ON public.gaming_accounts FOR SELECT USING (true);
 
 -- Creator profiles public read
 DROP POLICY IF EXISTS "Public read creator profiles" ON public.creator_profiles;
 CREATE POLICY "Public read creator profiles"
-  ON public.creator_profiles FOR SELECT USING (true);
+  ON public.creator_profiles FOR SELECT
+  USING (verification_status = 'approved');
 
 DROP POLICY IF EXISTS "Creators update own profile" ON public.creator_profiles;
 CREATE POLICY "Creators update own profile"
-  ON public.creator_profiles FOR ALL
+  ON public.creator_profiles FOR UPDATE
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Creators read own profile" ON public.creator_profiles;
+CREATE POLICY "Creators read own profile"
+  ON public.creator_profiles FOR SELECT
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Creators insert pending own profile" ON public.creator_profiles;
+CREATE POLICY "Creators insert pending own profile"
+  ON public.creator_profiles FOR INSERT
+  WITH CHECK (auth.uid() = user_id AND verification_status = 'pending');
+
+REVOKE INSERT, UPDATE, DELETE ON public.creator_profiles FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.creator_profiles TO anon, authenticated;
+GRANT INSERT ON public.creator_profiles TO authenticated;
+GRANT UPDATE (
+  display_name, slug, bio, category, cover_url, avatar_url,
+  twitch_url, youtube_url, tiktok_url, instagram_url, other_links, updated_at
+) ON public.creator_profiles TO authenticated;
+
+GRANT SELECT ON public.announcements, public.creator_opportunities, public.creator_campaigns TO anon, authenticated;
+
+DROP POLICY IF EXISTS "Creators read own applications" ON public.creator_applications;
+CREATE POLICY "Creators read own applications"
+  ON public.creator_applications FOR SELECT
+  USING (auth.uid() = user_id);
 -- Games public read
 DROP POLICY IF EXISTS "Public read games" ON public.games;
 CREATE POLICY "Public read games"
   ON public.games FOR SELECT USING (is_active = true);
+
+DROP POLICY IF EXISTS "Creators read published opportunities" ON public.creator_opportunities;
+CREATE POLICY "Creators read published opportunities"
+  ON public.creator_opportunities FOR SELECT
+  USING (is_published = true);
+
+DROP POLICY IF EXISTS "Creators read published campaigns" ON public.creator_campaigns;
+CREATE POLICY "Creators read published campaigns"
+  ON public.creator_campaigns FOR SELECT
+  USING (is_published = true);
 
 -- Notifications: own only
 DROP POLICY IF EXISTS "Users read own notifications" ON public.notifications;
@@ -358,16 +445,17 @@ CREATE POLICY "Users update own notifications"
   ON public.notifications FOR UPDATE
   USING (auth.uid() = user_id);
 
--- Registrations: owners can read their own (when user_id set)
+-- Registrations: only authenticated owners can read their own rows.
 DROP POLICY IF EXISTS "Users read own registrations" ON public.registrations;
 CREATE POLICY "Users read own registrations"
   ON public.registrations FOR SELECT
-  USING (auth.uid() = user_id OR user_id IS NULL);
+  USING (auth.uid() = user_id);
 
 -- ============================================================
 -- NOTES
 -- ============================================================
--- 1. Existing registration rows without user_id remain valid (guest/legacy).
+-- 1. Existing registration rows without user_id remain valid but are not exposed
+--    through the player-facing Supabase API.
 -- 2. After deploy, players who register while logged in get user_id set.
 -- 3. Claim-by-email for legacy rows can be added as a secure admin/player flow later.
 -- 4. Assign admin: INSERT INTO user_roles (user_id, role) VALUES ('<uuid>', 'admin');

@@ -13,6 +13,11 @@
  *   status?: 'draft' | 'open'  // default draft
  * }
  */
+const {
+  canManageTournament,
+  canOrganiseTournament,
+} = require('./_lib/tournament-permissions');
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -80,12 +85,7 @@ module.exports = async function handler(req, res) {
     Array.isArray(cpRows) &&
     cpRows.some((c) => c.verification_status === 'approved');
 
-  const canOrganise =
-    roles.has('creator') ||
-    roles.has('organiser') ||
-    roles.has('admin') ||
-    roles.has('superadmin') ||
-    isApprovedCreator;
+  const canOrganise = canOrganiseTournament(roles, isApprovedCreator);
 
   try {
     if (action === 'list_mine') {
@@ -160,8 +160,7 @@ module.exports = async function handler(req, res) {
         rules: clean(body.rules, 8000) || null,
         status,
         visibility: 'public',
-        // Creators publish to open only if admin; default approved for draft/open by organisers
-        approval_status: roles.has('admin') || roles.has('superadmin') ? 'approved' : 'approved',
+        approval_status: 'approved',
       };
 
       const insertRes = await fetch(`${supabaseUrl}/rest/v1/tournaments`, {
@@ -222,7 +221,7 @@ module.exports = async function handler(req, res) {
         return res.status(400).json({ error: 'Valid tournament_id and status required.' });
       }
 
-      // Ownership or admin
+      // Owners manage their events; only superadmins can override ownership.
       const tRes = await fetch(
         `${supabaseUrl}/rest/v1/tournaments?id=eq.${tournamentId}&select=id,organiser_id`,
         {
@@ -235,8 +234,7 @@ module.exports = async function handler(req, res) {
       const tRows = tRes.ok ? await tRes.json() : [];
       const t = Array.isArray(tRows) ? tRows[0] : null;
       if (!t) return res.status(404).json({ error: 'Tournament not found.' });
-      const isAdmin = roles.has('admin') || roles.has('superadmin');
-      if (t.organiser_id !== user.id && !isAdmin) {
+      if (!canManageTournament(roles, user.id, t.organiser_id)) {
         return res.status(403).json({ error: 'You can only manage your own tournaments.' });
       }
 

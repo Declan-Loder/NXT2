@@ -4,7 +4,6 @@
  *
  * Body: {
  *   action: 'list' | 'approve' | 'reject' | 'note',
- *   admin_key: string,                 // must match NXT_ADMIN_KEY env
  *   registration_id?: string,          // public NXT-R-… or uuid
  *   note?: string,
  *   tournament_id?: number,            // for list filter
@@ -12,11 +11,12 @@
  *   limit?: number
  * }
  *
- * Security: simple shared admin key for Stage 1.
- * Replace later with Supabase Auth + role claim when ready.
+ * Security: verified Supabase session with the server-side superadmin role.
  *
- * Requires: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, NXT_ADMIN_KEY
+ * Requires: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
+const { requireSuperadmin } = require('./_lib/auth');
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -25,23 +25,15 @@ module.exports = async function handler(req, res) {
 
   const supabaseUrl = process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const adminKey = process.env.NXT_ADMIN_KEY;
-
+  const authorization = await requireSuperadmin(req);
+  if (authorization.error) {
+    return res.status(authorization.status).json({ error: authorization.error });
+  }
   if (!supabaseUrl || !serviceKey) {
     return res.status(500).json({ error: 'Service not configured.' });
   }
-  if (!adminKey) {
-    return res.status(500).json({
-      error: 'Admin access is not configured. Set NXT_ADMIN_KEY on Vercel.',
-    });
-  }
 
   const body = req.body && typeof req.body === 'object' ? req.body : {};
-  const providedKey = String(body.admin_key || '').trim();
-  if (!providedKey || providedKey !== adminKey) {
-    return res.status(401).json({ error: 'Unauthorized.' });
-  }
-
   const action = String(body.action || '').toLowerCase();
   const clean = (v, max = 500) =>
     typeof v === 'string' ? v.trim().slice(0, max) : '';

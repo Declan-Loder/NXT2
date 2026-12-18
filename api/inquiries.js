@@ -8,14 +8,6 @@ module.exports = async function handler(req, res) {
 
   const apiKey = process.env.RESEND_API_KEY;
 
-  if (!apiKey) {
-    console.error('RESEND_API_KEY is not configured.');
-
-    return res.status(500).json({
-      error: 'Email service is not configured yet.'
-    });
-  }
-
   const body =
     req.body && typeof req.body === 'object' ? req.body : {};
 
@@ -36,6 +28,7 @@ module.exports = async function handler(req, res) {
   let subject;
   let text;
   let replyTo;
+  let enquiry;
 
   // COLLABORATION FORM
   if (formType === 'collab') {
@@ -67,6 +60,12 @@ module.exports = async function handler(req, res) {
       'Details:',
       details
     ].join('\n');
+    enquiry = {
+      enquiry_type: 'collab',
+      name,
+      title,
+      details: [`Type: ${type}`, details].join('\n'),
+    };
 
   // SPONSORSHIP FORM
   } else if (formType === 'sponsor') {
@@ -104,6 +103,14 @@ module.exports = async function handler(req, res) {
       'Message:',
       message
     ].join('\n');
+    enquiry = {
+      enquiry_type: 'sponsor',
+      name,
+      email,
+      brand,
+      interest,
+      details: message,
+    };
 
   } else {
     return res.status(400).json({
@@ -111,45 +118,74 @@ module.exports = async function handler(req, res) {
     });
   }
 
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) {
+    return res.status(500).json({
+      error: 'Enquiry storage is not configured. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.',
+    });
+  }
+
   try {
-    const emailPayload = {
-      from: 'NXT Elite <onboarding@resend.dev>',
-      to: ['info.nxtgg@gmail.com'],
-      subject,
-      text
-    };
-
-    if (replyTo) {
-      emailPayload.reply_to = replyTo;
-    }
-
-    const emailResponse = await fetch(
-      'https://api.resend.com/emails',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(emailPayload)
-      }
-    );
-
-    const result = await emailResponse.json().catch(() => ({}));
-
-    if (!emailResponse.ok) {
-      console.error('Resend API error:', result);
-
+    const saveResponse = await fetch(`${supabaseUrl}/rest/v1/partnership_enquiries`, {
+      method: 'POST',
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      },
+      body: JSON.stringify(enquiry),
+    });
+    if (!saveResponse.ok) {
+      console.error('Partnership enquiry storage failed:', await saveResponse.text());
       return res.status(502).json({
-        error:
-          result.message ||
-          'The email service rejected this enquiry.'
+        error: 'Could not save your enquiry. Please try again later.',
       });
     }
 
-    return res.status(200).json({
+    const saved = await saveResponse.json();
+    const record = Array.isArray(saved) ? saved[0] : saved;
+    let notificationSent = false;
+    let notificationId = null;
+    if (apiKey) {
+      const emailPayload = {
+        from: process.env.RESEND_FROM || 'NXT Elite <onboarding@resend.dev>',
+        to: [process.env.NXT_INQUIRY_EMAIL || 'info.nxtgg@gmail.com'],
+        subject,
+        text,
+      };
+      if (replyTo) emailPayload.reply_to = replyTo;
+
+      try {
+        const emailResponse = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(emailPayload),
+        });
+        const result = await emailResponse.json().catch(() => ({}));
+        if (!emailResponse.ok) {
+          console.error('Resend API error:', result);
+        } else {
+          notificationSent = true;
+          notificationId = result.id || null;
+        }
+      } catch (error) {
+        console.error('Resend notification request failed:', error);
+      }
+    }
+
+    return res.status(201).json({
       success: true,
-      id: result.id
+      id: record?.id || null,
+      notification_sent: notificationSent,
+      notification_id: notificationId,
+      message: notificationSent
+        ? 'Enquiry received.'
+        : 'Enquiry received, but the email notification could not be sent.',
     });
 
   } catch (error) {

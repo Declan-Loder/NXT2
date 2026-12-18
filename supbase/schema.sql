@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS public.payments (
   registration_id         uuid NOT NULL REFERENCES public.registrations(id) ON DELETE CASCADE,
   provider                text NOT NULL
                           CHECK (provider IN ('eft', 'paystack', 'payfast', 'yoco', 'other')),
-  provider_reference      text,                      -- Paystack reference, bank ref, etc.
+  provider_reference      text,                      -- Gateway reference, bank reference, etc.
   amount                  numeric(10,2) NOT NULL,
   currency                text NOT NULL DEFAULT 'ZAR',
   status                  text NOT NULL DEFAULT 'pending'
@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS public.payment_audit_log (
   old_status          text,
   new_status          text,
   note                text,
-  actor               text,                          -- admin email / 'system' / 'paystack-webhook'
+  actor               text,                          -- admin email / system / payment webhook
   created_at          timestamptz NOT NULL DEFAULT now()
 );
 
@@ -285,7 +285,6 @@ $$;
 -- 1. After running this SQL, set these Vercel env vars if not already set:
 --      SUPABASE_URL
 --      SUPABASE_SERVICE_ROLE_KEY
---      PAYSTACK_SECRET_KEY          (for card path)
 --      NXT_BANK_NAME                (EFT display)
 --      NXT_BANK_ACCOUNT_NAME
 --      NXT_BANK_ACCOUNT_NUMBER

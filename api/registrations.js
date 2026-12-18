@@ -10,7 +10,7 @@
  *   platform?: string,
  *   discord_username?: string,
  *   email?: string,
- *   payment_method?: 'free' | 'eft' | 'card'   // default inferred from tournament fee
+ *   payment_method?: 'free' | 'eft'   // default inferred from tournament fee
  * }
  *
  * Requires env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
@@ -115,14 +115,18 @@ module.exports = async function handler(req, res) {
 
     const entryFee = Number(tournament.entry_fee) || 0;
 
-    // Infer payment method when not supplied
-    if (!paymentMethod || !['free', 'eft', 'card'].includes(paymentMethod)) {
+    // Infer payment method when not supplied; only EFT is currently available.
+    if (!paymentMethod) {
       paymentMethod = entryFee >= 1 ? 'eft' : 'free';
+    } else if (!['free', 'eft'].includes(paymentMethod)) {
+      return res.status(400).json({
+        error: 'That payment method is not currently available. Choose EFT.',
+      });
     }
     if (entryFee < 1) paymentMethod = 'free';
     if (entryFee >= 1 && paymentMethod === 'free') {
       return res.status(400).json({
-        error: 'This tournament requires payment. Choose EFT or card.',
+        error: 'This tournament requires payment. Choose EFT.',
       });
     }
     if (entryFee >= 1 && !email) {

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080d16">
   <title>Admin CRM — NXT</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -22,7 +23,8 @@
         <a href="shop.html">Shop</a>
       </nav>
       <div class="navright">
-        <a class="button outline" href="player-login.html">Login</a>
+        <span class="muted" id="admin-session-label"></span>
+        <button type="button" class="button outline" id="admin-signout" hidden>Sign out</button>
         <button class="hamburger" onclick="toggleMenu()" aria-label="Menu">
           <span></span><span></span><span></span>
         </button>
@@ -39,7 +41,12 @@
       <a href="sponsors.html" onclick="closeMenu()">Partnerships</a>
     </div>
 
-    <div class="dash-layout">
+    <div id="admin-access-gate" class="panel" style="padding:28px;margin:24px 0">
+      <p class="muted" id="admin-access-message">Verifying owner access…</p>
+      <a class="button" id="admin-signin-link" href="player-login.html" hidden>Sign in ↗</a>
+    </div>
+
+    <div class="dash-layout" id="admin-control-centre" hidden style="display:none">
       <!-- SIDEBAR -->
       <aside class="dash-sidebar" id="dash-sidebar">
         <div class="dash-sidebar-brand">
@@ -56,7 +63,19 @@
           <span class="nav-icon">◎</span> Registrations
         </button>
         <button type="button" class="dash-nav-item" data-section="creators">
-          <span class="nav-icon">★</span> Creator apps
+          <span class="nav-icon">★</span> Creator applications
+        </button>
+        <button type="button" class="dash-nav-item" data-section="players">
+          <span class="nav-icon">♙</span> Players
+        </button>
+        <button type="button" class="dash-nav-item" data-section="creator-roster">
+          <span class="nav-icon">♧</span> Creator roster
+        </button>
+        <button type="button" class="dash-nav-item" data-section="tournaments-admin">
+          <span class="nav-icon">▸</span> Tournaments
+        </button>
+        <button type="button" class="dash-nav-item" data-section="matches-admin">
+          <span class="nav-icon">⚔</span> Matches
         </button>
         <button type="button" class="dash-nav-item" data-section="shop">
           <span class="nav-icon">▣</span> Shop orders
@@ -64,17 +83,23 @@
         <button type="button" class="dash-nav-item" data-section="partnerships">
           <span class="nav-icon">◈</span> Partnerships
         </button>
+        <button type="button" class="dash-nav-item" data-section="content-admin">
+          <span class="nav-icon">◉</span> Announcements & campaigns
+        </button>
 
         <div class="dash-nav-label">Platform</div>
-        <a class="dash-nav-item" href="tournaments.html">
-          <span class="nav-icon">▸</span> Tournaments
-        </a>
         <a class="dash-nav-item" href="creators.html">
           <span class="nav-icon">▸</span> Creator roster
         </a>
         <a class="dash-nav-item" href="sponsors.html">
           <span class="nav-icon">▸</span> Sponsors page
         </a>
+        <button type="button" class="dash-nav-item" data-section="activity-admin">
+          <span class="nav-icon">↻</span> Activity logs
+        </button>
+        <button type="button" class="dash-nav-item" data-section="analytics-admin">
+          <span class="nav-icon">▤</span> Analytics
+        </button>
 
         <div class="dash-sidebar-footer">
           <a class="dash-nav-item" href="index.html">
@@ -85,15 +110,6 @@
 
       <!-- MAIN -->
       <main class="dash-main">
-        <!-- Auth key (shared) -->
-        <div class="dash-key-bar">
-          <div class="form-group">
-            <label>Admin key</label>
-            <input type="password" id="admin-key" placeholder="NXT_ADMIN_KEY from Vercel" autocomplete="off">
-          </div>
-          <p class="muted" style="margin:0;font-size:12px;max-width:280px">One key unlocks payments, creator reviews and shop orders.</p>
-        </div>
-
         <!-- OVERVIEW -->
         <section class="dash-section active" id="section-overview">
           <div class="dash-page-header">
@@ -107,12 +123,12 @@
           <div class="dash-kpi-grid">
             <div class="dash-kpi">
               <div class="kpi-label">Confirmed revenue</div>
-              <div class="kpi-value" id="kpi-revenue">R 0</div>
+              <div class="kpi-value" id="kpi-revenue">—</div>
               <div class="kpi-sub">Paid registrations</div>
             </div>
             <div class="dash-kpi">
               <div class="kpi-label">Shop revenue</div>
-              <div class="kpi-value" id="kpi-shop-revenue">R 0</div>
+              <div class="kpi-value" id="kpi-shop-revenue">—</div>
               <div class="kpi-sub">Paid orders</div>
             </div>
             <div class="dash-kpi">
@@ -144,7 +160,7 @@
                 <h3>How to use</h3>
               </div>
               <ol style="margin:0;padding-left:18px;color:var(--muted);font-size:13px;line-height:1.7">
-                <li>Enter the admin key above (from Vercel env).</li>
+                <li>Sign in with the authorized owner account.</li>
                 <li>Open a section from the sidebar.</li>
                 <li>Load data, filter by status, approve or reject.</li>
                 <li>Export CSV from Registrations when needed.</li>
@@ -170,6 +186,7 @@
                 <option value="pending_verification">Pending verification</option>
                 <option value="awaiting_payment">Awaiting payment</option>
                 <option value="paid">Paid</option>
+                <option value="refunded">Refunded</option>
                 <option value="payment_rejected">Rejected</option>
                 <option value="cancelled">Cancelled</option>
               </select>
@@ -182,7 +199,7 @@
             <p class="form-status" id="admin-status"></p>
             <div id="admin-list" class="admin-list">
               <div class="dash-empty">
-                <p>Enter admin key and load registrations.</p>
+                <p>Load registrations with your verified owner session.</p>
               </div>
             </div>
           </div>
@@ -217,6 +234,50 @@
           </div>
         </section>
 
+        <section class="dash-section" id="section-players">
+          <div class="dash-page-header"><div><div class="eyebrow">COMMUNITY</div><h1>Players</h1><p class="muted">Player account records and role administration.</p></div></div>
+          <div class="dash-card">
+            <div class="dash-toolbar"><button type="button" class="button" id="admin-load-players">Load players ↗</button></div>
+            <p class="form-status" id="admin-players-status"></p>
+            <div id="admin-players-list" class="admin-list"></div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-creator-roster">
+          <div class="dash-page-header"><div><div class="eyebrow">CREATOR NETWORK</div><h1>Creator roster</h1><p class="muted">Approved and pending creator profiles.</p></div></div>
+          <div class="dash-card">
+            <div class="dash-toolbar"><button type="button" class="button" id="admin-load-roster">Load creator profiles ↗</button></div>
+            <p class="form-status" id="admin-roster-status"></p>
+            <div id="admin-roster-list" class="admin-list"></div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-tournaments-admin">
+          <div class="dash-page-header"><div><div class="eyebrow">COMPETITION</div><h1>Tournaments</h1><p class="muted">Review and edit tournament configuration.</p></div></div>
+          <div class="dash-card">
+            <div class="dash-toolbar"><button type="button" class="button" id="admin-load-tournaments">Load tournaments ↗</button></div>
+            <p class="form-status" id="admin-tournaments-status"></p>
+            <div id="admin-tournaments-list" class="admin-list"></div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-matches-admin">
+          <div class="dash-page-header"><div><div class="eyebrow">COMPETITION</div><h1>Matches</h1><p class="muted">Review fixtures and recorded results.</p></div></div>
+          <div class="dash-card">
+            <div class="dash-toolbar"><button type="button" class="button" id="admin-load-matches">Load matches ↗</button></div>
+            <p class="form-status" id="admin-matches-status"></p>
+            <div id="admin-matches-list" class="admin-list"></div>
+            <hr style="border:0;border-top:1px solid var(--line);margin:22px 0">
+            <h3>Submitted results awaiting approval</h3>
+            <div class="dash-toolbar">
+              <select id="admin-review-tournament" aria-label="Tournament for result review"><option value="">Load tournaments first</option></select>
+              <button type="button" class="button outline" id="admin-load-match-results">Load submissions</button>
+            </div>
+            <p class="form-status" id="admin-match-results-status"></p>
+            <div id="admin-match-results-list" class="admin-list"></div>
+          </div>
+        </section>
+
         <!-- SHOP -->
         <section class="dash-section" id="section-shop">
           <div class="dash-page-header">
@@ -234,6 +295,7 @@
                 <option value="pending_verification">Pending verification</option>
                 <option value="awaiting_payment">Awaiting payment</option>
                 <option value="paid">Paid</option>
+                <option value="refunded">Refunded</option>
                 <option value="payment_rejected">Rejected</option>
                 <option value="cancelled">Cancelled</option>
               </select>
@@ -245,7 +307,7 @@
             <p class="form-status" id="admin-shop-status"></p>
             <div id="admin-shop-list" class="admin-list">
               <div class="dash-empty">
-                <p>Enter admin key above and load shop orders.</p>
+                <p>Load shop orders with your verified owner session.</p>
               </div>
             </div>
           </div>
@@ -261,28 +323,80 @@
             </div>
           </div>
 
-          <div class="dash-grid-2">
-            <div class="dash-card">
-              <div class="dash-card-header">
-                <h3>Public pages</h3>
-              </div>
-              <p class="muted" style="font-size:13px;margin:0 0 14px">Manage inbound interest from the site.</p>
-              <div class="dashboard-actions" style="margin-top:0;flex-direction:column;align-items:stretch">
-                <a class="button" href="sponsors.html">Sponsors / partnerships page ↗</a>
-                <a class="outline button" href="collab.html" style="text-decoration:none">Creator collab board</a>
-                <a class="outline button" href="contact.html" style="text-decoration:none">Contact form</a>
-              </div>
+          <div class="dash-card">
+            <div class="dash-toolbar">
+              <select id="admin-partnership-filter" aria-label="Filter partnership enquiries">
+                <option value="">All statuses</option>
+                <option value="new">New</option>
+                <option value="contacted">Contacted</option>
+                <option value="qualified">Qualified</option>
+                <option value="closed">Closed</option>
+                <option value="declined">Declined</option>
+              </select>
+              <button type="button" class="button" id="admin-partnership-load">Load enquiries ↗</button>
+              <a class="button outline" href="sponsors.html">Public partnerships page</a>
             </div>
-            <div class="dash-card">
-              <div class="dash-card-header">
-                <h3>Lead flow</h3>
-              </div>
-              <p class="muted" style="font-size:13px;line-height:1.6;margin:0">
-                Sponsorship and collab enquiries are emailed via Resend when submitted on the site.
-                Review inbox / Resend dashboard for new leads. A dedicated leads table UI can be wired to
-                <code>/api/inquiries</code> when you want them listed here.
-              </p>
+            <p class="form-status" id="admin-partnership-status" role="status"></p>
+            <div id="admin-partnership-list" class="admin-list">
+              <div class="dash-empty"><p>Load enquiries to review sponsorship leads and creator collaborations.</p></div>
             </div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-content-admin">
+          <div class="dash-page-header"><div><div class="eyebrow">PUBLISHING</div><h1>Announcements & creator opportunities</h1><p class="muted">Publish real platform updates, campaigns, and opportunities.</p></div></div>
+          <div class="dash-card">
+            <div class="dash-toolbar">
+              <select id="admin-content-entity" aria-label="Content type">
+                <option value="announcements">Announcements</option>
+                <option value="creator_opportunities">Creator opportunities</option>
+                <option value="creator_campaigns">NXT campaigns</option>
+              </select>
+              <button type="button" class="button outline" id="admin-content-load">Load content</button>
+            </div>
+            <form id="admin-content-form" class="dash-card">
+              <input type="hidden" name="id">
+              <div class="form-group"><label for="admin-content-title">Title</label><input id="admin-content-title" name="title" maxlength="180" required></div>
+              <div class="form-row" id="admin-opportunity-fields" hidden>
+                <div class="form-group"><label for="admin-opportunity-type">Type</label><select id="admin-opportunity-type" name="opportunity_type"><option value="partnership">Partnership</option><option value="sponsorship">Sponsorship</option><option value="campaign">Campaign</option></select></div>
+                <div class="form-group"><label for="admin-contact-url">Contact / application URL (HTTPS)</label><input id="admin-contact-url" name="contact_url" type="url"></div>
+                <div class="form-group"><label for="admin-opportunity-closes">Closes at</label><input id="admin-opportunity-closes" type="datetime-local" name="closes_at"></div>
+              </div>
+              <div class="form-group"><label for="admin-content-description">Description / announcement</label><textarea id="admin-content-description" name="description" rows="4" maxlength="8000" required></textarea></div>
+              <div class="form-group" id="admin-requirements-group"><label for="admin-content-requirements">Requirements (optional)</label><textarea id="admin-content-requirements" name="requirements" rows="3" maxlength="5000"></textarea></div>
+              <div class="form-row" id="admin-campaign-dates" hidden>
+                <div class="form-group"><label for="admin-campaign-start">Starts at</label><input id="admin-campaign-start" type="datetime-local" name="starts_at"></div>
+                <div class="form-group"><label for="admin-campaign-end">Ends at</label><input id="admin-campaign-end" type="datetime-local" name="ends_at"></div>
+              </div>
+              <label class="policy-agree"><input type="checkbox" name="is_published"><span>Publish this content for public/creator viewing</span></label>
+              <button type="submit" class="button">Save content</button>
+              <button type="button" class="outline" id="admin-content-reset">Clear form</button>
+              <p class="form-status" id="admin-content-status" role="status"></p>
+            </form>
+            <div id="admin-content-list" class="admin-list"></div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-activity-admin">
+          <div class="dash-page-header"><div><div class="eyebrow">AUDIT</div><h1>Activity logs</h1><p class="muted">Recent platform and owner actions recorded by the APIs.</p></div></div>
+          <div class="dash-card">
+            <div class="dash-toolbar"><button type="button" class="button" id="admin-load-activity">Load activity ↗</button></div>
+            <p class="form-status" id="admin-activity-status"></p>
+            <div id="admin-activity-list" class="admin-list"></div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-analytics-admin">
+          <div class="dash-page-header"><div><div class="eyebrow">PLATFORM</div><h1>Analytics</h1><p class="muted">Live counts from the configured Supabase project.</p></div></div>
+          <div class="dash-toolbar"><button type="button" class="button" id="admin-load-analytics">Refresh analytics ↗</button></div>
+          <p class="form-status" id="admin-analytics-status" role="status"></p>
+          <div class="dash-kpi-grid">
+            <div class="dash-kpi"><div class="kpi-label">Player accounts</div><div class="kpi-value" id="analytics-players">—</div></div>
+            <div class="dash-kpi"><div class="kpi-label">Creator profiles</div><div class="kpi-value" id="analytics-creators">—</div></div>
+            <div class="dash-kpi"><div class="kpi-label">Tournaments</div><div class="kpi-value" id="analytics-tournaments">—</div></div>
+            <div class="dash-kpi"><div class="kpi-label">Pending applications</div><div class="kpi-value" id="analytics-applications">—</div></div>
+            <div class="dash-kpi"><div class="kpi-label">Pending tournament payments</div><div class="kpi-value" id="analytics-payments">—</div></div>
+            <div class="dash-kpi"><div class="kpi-label">Pending shop orders</div><div class="kpi-value" id="analytics-orders">—</div></div>
           </div>
         </section>
       </main>
@@ -300,10 +414,15 @@
   <script src="app.js"></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {
-      initAdminPaymentsPage();
-      initAdminCreatorApplications();
-      initAdminShopOrders();
-      initDashNavigation();
+      initAdminAccess().then((allowed) => {
+        if (!allowed) return;
+        initAdminPaymentsPage();
+        initAdminCreatorApplications();
+        initAdminShopOrders();
+        initAdminPartnerships();
+        initAdminPlatform();
+        initDashNavigation();
+      });
     });
 
     function initDashNavigation() {

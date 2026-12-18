@@ -20,7 +20,7 @@ Home · Tournaments · Creators · Community · About · Shop · Login/Register
 | Community | **New** `community.html` |
 | About NXT | **New** `about.html` |
 | Partnerships | `sponsors.html` (existing form) |
-| Shop | Catalogue / coming soon preserved (non-transactional per brief) |
+| Shop | EFT catalogue, checkout, proof upload, order lookup, admin payment review and fulfilment tracking |
 | Contact | **New** `contact.html` |
 | Login / Register | `player-login.html` |
 | Privacy / Terms | **New** |
@@ -29,7 +29,7 @@ Home · Tournaments · Creators · Community · About · Shop · Login/Register
 | Admin payments + creator apps | Live |
 
 ## Working backend (preserve)
-- Registrations + `user_id` link, EFT proofs, Paystack verify, admin approve
+- Registrations + `user_id` link, tournament EFT proofs, admin payment review
 - Creator tournament create API
 - Supabase Auth
 - **No table drops; migrations are additive only**
@@ -38,7 +38,7 @@ Home · Tournaments · Creators · Community · About · Shop · Login/Register
 - Full fixtures / brackets / standings engine
 - Team registration
 - Admin CMS for homepage announcements
-- Shop checkout (explicitly deferred in brief)
+- PayFast integration (pending account approval); automated refunds are not implemented
 - Email notifications beyond Resend inquiries
 
 ## Data safety
@@ -47,7 +47,7 @@ Home · Tournaments · Creators · Community · About · Shop · Login/Register
 
 
 ## Fixtures (Phase 3 start)
-- Schema: `supabase/fixtures.sql`
+- Schema: `supbase/fixtures.sql`
 - Public fixtures on tournament detail page
 - Organiser create match + record result on creator dashboard
 - Standings auto-bump on result (best effort)

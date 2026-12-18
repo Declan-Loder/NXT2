@@ -3,8 +3,10 @@
  * actions: apply | list | review
  *
  * apply: public (optional auth)
- * list / review: requires NXT_ADMIN_KEY
+ * list / review: requires a verified Supabase superadmin session
  */
+const { requireSuperadmin } = require('./_lib/auth');
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -97,9 +99,9 @@ module.exports = async function handler(req, res) {
     }
 
     // Admin actions
-    const adminKey = process.env.NXT_ADMIN_KEY;
-    if (!adminKey || String(body.admin_key || '') !== adminKey) {
-      return res.status(401).json({ error: 'Unauthorized.' });
+    const authorization = await requireSuperadmin(req);
+    if (authorization.error) {
+      return res.status(authorization.status).json({ error: authorization.error });
     }
 
     if (action === 'list') {
@@ -145,7 +147,7 @@ module.exports = async function handler(req, res) {
       const app = Array.isArray(apps) ? apps[0] : null;
       if (!app) return res.status(404).json({ error: 'Application not found.' });
 
-      await fetch(
+      const reviewResponse = await fetch(
         `${supabaseUrl}/rest/v1/creator_applications?id=eq.${encodeURIComponent(id)}`,
         {
           method: 'PATCH',
@@ -158,14 +160,19 @@ module.exports = async function handler(req, res) {
             status: decision,
             admin_notes: note || app.admin_notes,
             reviewed_at: new Date().toISOString(),
+            reviewed_by: authorization.user.id,
           }),
         }
       );
+      if (!reviewResponse.ok) {
+        console.error('Creator application review update failed:', await reviewResponse.text());
+        return res.status(502).json({ error: 'Could not save the application review.' });
+      }
 
       if (decision === 'approved') {
         // Ensure user has creator role + profile when linked
         if (app.user_id) {
-          await fetch(`${supabaseUrl}/rest/v1/user_roles`, {
+          const roleResponse = await fetch(`${supabaseUrl}/rest/v1/user_roles`, {
             method: 'POST',
             headers: {
               apikey: serviceKey,
@@ -178,6 +185,12 @@ module.exports = async function handler(req, res) {
               role: 'creator',
             }),
           });
+          if (!roleResponse.ok) {
+            console.error('Creator role assignment failed:', await roleResponse.text());
+            return res.status(502).json({
+              error: 'Application review was saved, but creator access could not be assigned.',
+            });
+          }
 
           const slug = String(app.display_name || 'creator')
             .toLowerCase()
@@ -185,7 +198,7 @@ module.exports = async function handler(req, res) {
             .replace(/^-|-$/g, '')
             .slice(0, 60) || 'creator';
 
-          await fetch(`${supabaseUrl}/rest/v1/creator_profiles`, {
+          const profileResponse = await fetch(`${supabaseUrl}/rest/v1/creator_profiles`, {
             method: 'POST',
             headers: {
               apikey: serviceKey,
@@ -206,6 +219,12 @@ module.exports = async function handler(req, res) {
               verification_status: 'approved',
             }),
           });
+          if (!profileResponse.ok) {
+            console.error('Creator profile provisioning failed:', await profileResponse.text());
+            return res.status(502).json({
+              error: 'Application review was saved, but the public creator profile could not be created.',
+            });
+          }
         }
       }
 
@@ -217,6 +236,7 @@ module.exports = async function handler(req, res) {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
+          actor_id: authorization.user.id,
           action: `creator_application_${decision}`,
           entity_type: 'creator_application',
           entity_id: id,

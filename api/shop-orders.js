@@ -11,6 +11,8 @@
  *      NXT_BANK_NAME, NXT_BANK_ACCOUNT_NAME, NXT_BANK_ACCOUNT_NUMBER, NXT_BANK_BRANCH_CODE,
  *      RESEND_API_KEY (optional — order still created if email fails)
  */
+const { normalizeCartItems } = require('./_lib/shop-catalog');
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -27,6 +29,42 @@ module.exports = async function handler(req, res) {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const clean = (v, max = 500) =>
     typeof v === 'string' ? v.trim().slice(0, max) : '';
+  const action = typeof body.action === 'string' ? body.action.toLowerCase() : 'create';
+
+  if (action === 'lookup') {
+    const orderNumber = clean(body.order_number, 40).toUpperCase();
+    const email = clean(body.email, 254).toLowerCase();
+    if (!/^NXT-O-[A-Z2-9]{6}$/.test(orderNumber) ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Enter a valid order number and email address.' });
+    }
+
+    try {
+      const lookup = await fetch(
+        `${supabaseUrl}/rest/v1/shop_orders?order_number=eq.${encodeURIComponent(orderNumber)}&email=eq.${encodeURIComponent(email)}&select=order_number,payment_status,fulfillment_status,tracking_reference,refund_status,total_amount,currency,items,created_at,proof_uploaded_at,reviewed_at`,
+        {
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+          },
+        }
+      );
+      if (!lookup.ok) {
+        console.error('Shop order lookup failed:', await lookup.text());
+        return res.status(502).json({ error: 'Could not look up this order.' });
+      }
+      const rows = await lookup.json();
+      const order = Array.isArray(rows) ? rows[0] : null;
+      if (!order) return res.status(404).json({ error: 'No order matches those details.' });
+      return res.status(200).json({ success: true, order });
+    } catch (error) {
+      console.error('Shop order lookup error:', error);
+      return res.status(500).json({ error: 'Order lookup failed.' });
+    }
+  }
+  if (action !== 'create') {
+    return res.status(400).json({ error: 'Unknown action.' });
+  }
 
   const name = clean(body.name, 120);
   const email = clean(body.email, 254).toLowerCase();
@@ -45,23 +83,11 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: 'Your cart is empty.' });
   }
 
-  const items = itemsIn
-    .map((i) => ({
-      id: clean(String(i.id || ''), 80),
-      name: clean(String(i.name || ''), 180),
-      price: Math.max(0, Number(i.price) || 0),
-      qty: Math.max(1, Math.min(99, Math.floor(Number(i.qty) || 1))),
-    }))
-    .filter((i) => i.name && i.price > 0);
-
-  if (!items.length) {
-    return res.status(400).json({ error: 'No valid items in cart.' });
+  const normalizedCart = normalizeCartItems(itemsIn);
+  if (normalizedCart.error) {
+    return res.status(400).json({ error: normalizedCart.error });
   }
-
-  const totalAmount = items.reduce((s, i) => s + i.price * i.qty, 0);
-  if (totalAmount <= 0) {
-    return res.status(400).json({ error: 'Order total must be greater than zero.' });
-  }
+  const { items, totalAmount } = normalizedCart;
 
   function generateCode(prefix) {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

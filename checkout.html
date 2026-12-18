@@ -232,6 +232,21 @@
               <span id="checkout-total">R 0.00</span>
             </div>
             <a href="shop.html" class="button outline" style="width:100%;margin-top:16px;display:block;text-align:center">← Back to shop</a>
+            <hr style="border:0;border-top:1px solid var(--line);margin:20px 0">
+            <h3 style="font-size:15px">Track an existing order</h3>
+            <p class="muted" style="font-size:12px">Use the order number and email from checkout.</p>
+            <form id="order-lookup-form">
+              <div class="form-group">
+                <label for="lookup-order-number">Order number</label>
+                <input id="lookup-order-number" name="order_number" required placeholder="NXT-O-XXXXXX">
+              </div>
+              <div class="form-group">
+                <label for="lookup-order-email">Order email</label>
+                <input id="lookup-order-email" name="email" type="email" required autocomplete="email">
+              </div>
+              <button type="submit" class="button outline" style="width:100%">Look up order</button>
+              <div id="order-lookup-result" class="form-status" role="status" aria-live="polite"></div>
+            </form>
           </div>
         </div>
       </section>
@@ -449,6 +464,45 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       if (typeof updateCartUI === 'function') updateCartUI();
+      document.getElementById('order-lookup-form')?.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const button = form.querySelector('[type="submit"]');
+        const result = document.getElementById('order-lookup-result');
+        const values = Object.fromEntries(new FormData(form).entries());
+        if (button) button.disabled = true;
+        if (result) result.textContent = 'Looking up order…';
+        try {
+          const response = await fetch('/api/shop-orders', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'lookup',
+              order_number: values.order_number,
+              email: values.email,
+            }),
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(payload.error || 'Could not look up order.');
+          const order = payload.order;
+          const items = Array.isArray(order.items)
+            ? order.items.map((item) => `${Number(item.qty) || 0}× ${escapeHtml(item.name || '')}`).join('<br>')
+            : '';
+          if (result) result.innerHTML = `
+            <div class="panel" style="padding:12px;margin-top:10px">
+              <strong>${escapeHtml(order.order_number)}</strong>
+              <p style="margin:6px 0">Payment: ${escapeHtml(order.payment_status)}</p>
+              <p style="margin:6px 0">Fulfilment: ${escapeHtml(order.fulfillment_status || 'unfulfilled')}${order.tracking_reference ? ` · Tracking: ${escapeHtml(order.tracking_reference)}` : ''}</p>
+              ${order.refund_status && order.refund_status !== 'not_requested' ? `<p style="margin:6px 0">Refund: ${escapeHtml(order.refund_status)}</p>` : ''}
+              <p style="margin:6px 0">Total: R ${Number(order.total_amount || 0).toFixed(2)}</p>
+              <p style="margin:6px 0">${items}</p>
+            </div>`;
+        } catch (error) {
+          if (result) result.textContent = error.message || 'Could not look up order.';
+        } finally {
+          if (button) button.disabled = false;
+        }
+      });
       // Resume mid-flow if page reloaded
       try {
         const saved = JSON.parse(sessionStorage.getItem('nxt_shop_order') || 'null');

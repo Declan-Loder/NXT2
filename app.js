@@ -17,6 +17,38 @@ function getCart() {
   } catch {
     return [];
   }
+  matchesTarget?.querySelectorAll('[data-match-result]').forEach((form) => {
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = form.querySelector('[type="submit"]');
+      const values = Object.fromEntries(new FormData(form).entries());
+      if (button) button.disabled = true;
+      try {
+        const token = await getAccessToken();
+        if (!token) throw new Error('Your session expired. Sign in again.');
+        const response = await fetch('/api/matches', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            action: 'submit_result',
+            match_id: form.getAttribute('data-match-result'),
+            player1_score: Number(values.player1_score),
+            player2_score: Number(values.player2_score),
+          }),
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || 'Could not submit result.');
+        form.innerHTML = '<span class="muted">Submitted for review.</span>';
+        notice(payload.message || 'Result submitted for review.');
+      } catch (error) {
+        notice(error.message || 'Could not submit result.');
+        if (button) button.disabled = false;
+      }
+    });
+  });
 }
 
 function saveCart(cart) {
@@ -164,179 +196,18 @@ function escapeHtml(s) {
   );
 }
 
+function safeExternalHref(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : '';
+  } catch {
+    return '';
+  }
+}
+
 function safeJs(s) {
   return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-}
-
-// =====================================================
-// PAYSTACK (tournaments / optional card). Shop merch = EFT
-// via /api/shop-orders (checkout.html handles that flow).
-// =====================================================
-
-async function startPaystackPayment({ type, email, amount, metadata, callbackPath }) {
-  const origin = location.origin;
-  const callback_url =
-    origin +
-    (callbackPath || '/tournaments.html') +
-    (String(callbackPath || '').includes('?') ? '&' : '?') +
-    'payment=verify';
-
-  const res = await fetch('/api/paystack-initialize', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      type,
-      email,
-      amount,
-      metadata,
-      callback_url,
-    }),
-  });
-
-  let payload = {};
-  try {
-    payload = await res.json();
-  } catch {
-    payload = {};
-  }
-
-  if (!res.ok || !payload.authorization_url) {
-    throw new Error(payload.error || 'Could not start Paystack payment.');
-  }
-
-  if (type === 'tournament' && metadata) {
-    try {
-      sessionStorage.setItem(
-        'nxt_pending_registration',
-        JSON.stringify({ ...metadata, email, amount, reference: payload.reference })
-      );
-    } catch {}
-  }
-
-  location.href = payload.authorization_url;
-}
-
-// Legacy names — shop checkout is EFT in checkout.html
-async function handlePaystackCheckout(e) {
-  e.preventDefault();
-  notice('Shop checkout uses EFT. Reload checkout.html if you still see this.');
-  return false;
-}
-function handlePayFastCheckout(e) {
-  return handlePaystackCheckout(e);
-}
-
-async function checkPaymentReturn() {
-  const params = new URLSearchParams(location.search);
-  const payment = params.get('payment');
-  const reference = params.get('reference') || params.get('trxref');
-
-  // Clean URL once we start handling
-  if (payment || reference) {
-    const clean = new URLSearchParams(params);
-    clean.delete('payment');
-    clean.delete('reference');
-    clean.delete('trxref');
-    history.replaceState(
-      {},
-      '',
-      location.pathname + (clean.toString() ? '?' + clean : '')
-    );
-  }
-
-  if (!reference && payment !== 'verify') return;
-
-  const ref = reference;
-  if (!ref) {
-    if (payment === 'cancelled') notice('Payment was cancelled.');
-    return;
-  }
-
-  notice('Verifying payment…');
-
-  try {
-    const res = await fetch('/api/paystack-verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reference: ref }),
-    });
-    const payload = await res.json();
-    if (!res.ok) throw new Error(payload.error || 'Verification failed.');
-
-    if (!payload.paid) {
-      notice(payload.message || 'Payment was not successful.');
-      return;
-    }
-
-    // Shop success
-    if (payload.metadata?.nxt_type === 'shop') {
-      saveCart([]);
-      notice('Payment successful! We will confirm your order by email.');
-      return;
-    }
-
-    // Tournament: server confirmed registration
-    if (payload.registration) {
-      try {
-        sessionStorage.removeItem('nxt_pending_registration');
-      } catch {}
-      notice('Payment successful — you are registered!');
-      if (typeof showCheckoutPanel === 'function') {
-        showCheckoutPanel({
-          registration: {
-            ...payload.registration,
-            payment_status: 'paid',
-            payment_method: payload.registration.payment_method || 'card',
-            payment_amount:
-              payload.registration.payment_amount ?? payload.amount ?? 0,
-          },
-        });
-      }
-      loadTournaments?.();
-      return;
-    }
-
-    // Client-side fallback insert if service role not configured
-    let pending = null;
-    try {
-      pending = JSON.parse(sessionStorage.getItem('nxt_pending_registration') || 'null');
-    } catch {
-      pending = null;
-    }
-
-    if (pending && supabaseClient) {
-      const { error } = await supabaseClient.from('registrations').insert({
-        tournament_id: Number(pending.tournament_id),
-        player_name: String(pending.player_name || '').trim(),
-        gamertag: String(pending.gamertag || '').trim(),
-        platform: pending.platform || 'PC',
-        email: pending.email || payload.email,
-        payment_reference: ref,
-        payment_status: 'paid',
-        amount_paid: payload.amount,
-      });
-      if (error) {
-        // Columns may not exist yet — try minimal insert
-        const { error: err2 } = await supabaseClient.from('registrations').insert({
-          tournament_id: Number(pending.tournament_id),
-          player_name: String(pending.player_name || '').trim(),
-          gamertag: String(pending.gamertag || '').trim(),
-          platform: pending.platform || 'PC',
-        });
-        if (err2) throw err2;
-      }
-      try {
-        sessionStorage.removeItem('nxt_pending_registration');
-      } catch {}
-      notice('Payment successful — you are registered!');
-      loadTournaments?.();
-      return;
-    }
-
-    notice('Payment successful!');
-  } catch (err) {
-    notice(err.message || 'Could not verify payment.');
-  }
 }
 
 function initRevealAnimations() {
@@ -405,7 +276,7 @@ const NXT_CREATORS = {
 function initCreatorProfileLinks() {
   document.querySelectorAll('.featurebox').forEach((card) => {
     const h = card.querySelector('h3');
-    if (!h || card.querySelector('.creator-profile-link')) return;
+    if (!h || card.querySelector('.creator-profile-link, a[href^="creator.html?id="]')) return;
 
     const slug = h.textContent
       .trim()
@@ -423,11 +294,50 @@ function initCreatorProfileLinks() {
   });
 }
 
-function renderCreatorProfile() {
+async function renderCreatorProfile() {
   const root = document.getElementById('creator-profile');
   if (!root) return;
 
-  const c = NXT_CREATORS[new URLSearchParams(location.search).get('id')];
+  const creatorId = new URLSearchParams(location.search).get('id') || '';
+  let c = null;
+  if (supabaseClient && creatorId) {
+    try {
+      const { data, error } = await supabaseClient
+        .from('creator_profiles')
+        .select('display_name,slug,bio,category,avatar_url,twitch_url,youtube_url,tiktok_url,instagram_url')
+        .eq('slug', creatorId)
+        .eq('verification_status', 'approved')
+        .maybeSingle();
+      if (error) throw error;
+      if (data) {
+        const avatar = safeExternalHref(data.avatar_url);
+        const socials = [
+          ['Twitch', data.twitch_url],
+          ['YouTube', data.youtube_url],
+          ['TikTok', data.tiktok_url],
+          ['Instagram', data.instagram_url],
+        ].map(([label, url]) => ({ label, url: safeExternalHref(url) })).filter((item) => item.url);
+        root.innerHTML = `
+          <div class="creator-profile-hero">
+            ${avatar ? `<div class="creator-profile-image"><img src="${escapeHtml(avatar)}" alt="${escapeHtml(data.display_name)}"></div>` : ''}
+            <div>
+              <div class="eyebrow">APPROVED NXT CREATOR</div>
+              <h1>${escapeHtml(data.display_name)}</h1>
+              ${data.category ? `<p class="creator-role">${escapeHtml(data.category)}</p>` : ''}
+              <p class="lead">${escapeHtml(data.bio || 'NXT community creator.')}</p>
+              <div class="actions">
+                ${socials.map((item) => `<a class="button outline" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.label)} ↗</a>`).join('')}
+                <a class="button" href="collab.html">Propose a collab</a>
+              </div>
+            </div>
+          </div>`;
+        return;
+      }
+    } catch (error) {
+      console.error('Could not load approved creator profile:', error);
+    }
+  }
+  c = NXT_CREATORS[creatorId];
   if (!c) {
     root.innerHTML = `
       <div class="empty-state">
@@ -457,6 +367,41 @@ function renderCreatorProfile() {
         </div>
       </div>
     </div>`;
+}
+
+async function getUserRoles(userId) {
+  if (!supabaseClient || !userId) {
+    throw new Error('Unable to verify your account roles.');
+  }
+  const { data, error } = await supabaseClient
+    .from('user_roles')
+    .select('role')
+    .eq('user_id', userId);
+  if (error) throw error;
+  return (data || []).map((row) => row.role);
+}
+
+async function playerAuthRedirect(userId) {
+  const roles = await getUserRoles(userId);
+  if (roles.includes('superadmin')) {
+    location.href = 'admin.html';
+    return;
+  }
+
+  const next = new URLSearchParams(location.search).get('next');
+  if (roles.includes('player') && next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\')) {
+    const destination = new URL(next, location.origin);
+    if (destination.origin === location.origin) {
+      location.href = destination.pathname + destination.search + destination.hash;
+      return;
+    }
+  }
+
+  if (roles.some((role) => ['creator', 'organiser'].includes(role))) {
+    location.href = 'creator-dashboard.html';
+  } else {
+    location.href = 'player-dashboard.html';
+  }
 }
 
 async function initCreatorAuth() {
@@ -498,11 +443,21 @@ async function initCreatorAuth() {
       if (result.error) throw result.error;
 
       if (result.data.session) {
-        status.textContent =
-          action === 'signup'
-            ? 'Account created. Taking you to your dashboard…'
-            : 'Signed in successfully.';
-        setTimeout(() => (location.href = 'creator-dashboard.html'), 450);
+        const user = result.data.session.user;
+        if (action === 'signup') {
+          status.textContent = 'Account created. Continue by submitting a creator application…';
+          setTimeout(() => (location.href = 'creator-apply.html'), 450);
+        } else {
+          const roles = await getUserRoles(user.id);
+          if (roles.includes('superadmin')) {
+            location.href = 'admin.html';
+          } else if (roles.some((role) => ['creator', 'organiser'].includes(role))) {
+            location.href = 'creator-dashboard.html';
+          } else {
+            status.textContent =
+              'This account does not have creator access yet. Submit a creator application or use the player dashboard.';
+          }
+        }
       } else {
         status.textContent =
           action === 'signup'
@@ -826,9 +781,7 @@ function showCheckoutPanel(payload) {
         ? 'Registration confirmed'
         : method === 'eft'
           ? 'Complete EFT payment'
-          : method === 'card'
-            ? 'Pay with card'
-            : 'You are registered';
+          : 'You are registered';
   }
   if (summary) {
     summary.textContent = [
@@ -849,10 +802,8 @@ function showCheckoutPanel(payload) {
   );
 
   const eft = document.getElementById('eft-block');
-  const card = document.getElementById('card-block');
   const success = document.getElementById('success-block');
   if (eft) eft.hidden = true;
-  if (card) card.hidden = true;
   if (success) success.hidden = true;
 
   if (status === 'paid' || method === 'free') {
@@ -876,18 +827,6 @@ function showCheckoutPanel(payload) {
     panel.dataset.registrationId = reg.registration_id || '';
     panel.dataset.paymentReference = reg.payment_reference || '';
     panel.dataset.email = reg.email || '';
-  } else if (method === 'card') {
-    if (card) card.hidden = false;
-    panel.dataset.registrationId = reg.registration_id || '';
-    panel.dataset.paymentReference = reg.payment_reference || '';
-    panel.dataset.email = reg.email || '';
-    panel.dataset.amount = String(amount);
-    panel.dataset.tournamentId = String(reg.tournament_id || '');
-    panel.dataset.playerName = reg.player_name || '';
-    panel.dataset.gamertag = reg.gamertag || '';
-    panel.dataset.platform = reg.platform || 'PC';
-    panel.dataset.eaId = reg.ea_id || '';
-    panel.dataset.discord = reg.discord_username || '';
   }
 
   panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -919,14 +858,18 @@ async function handleRegistration(e) {
   // Brief: users must be logged in before registering
   if (supabaseClient) {
     try {
-      const { data: { session } } = await supabaseClient.auth.getSession();
+      const { data: { session }, error } = await supabaseClient.auth.getSession();
+      if (error) throw error;
       if (!session) {
         notice('Sign in to register for tournaments.');
         const ret = encodeURIComponent(location.pathname + location.search + '#register');
         setTimeout(() => { location.href = 'player-login.html?next=' + ret; }, 600);
         return;
       }
-    } catch {}
+    } catch (error) {
+      notice(error.message || 'Unable to verify your sign-in. Please try again.');
+      return;
+    }
   }
 
   const values = new FormData(form);
@@ -945,7 +888,7 @@ async function handleRegistration(e) {
   );
   let paymentMethod = String(values.get('payment_method') || '').toLowerCase();
   if (entryFee < 1) paymentMethod = 'free';
-  if (entryFee >= 1 && !['eft', 'card'].includes(paymentMethod)) {
+  if (entryFee >= 1 && paymentMethod !== 'eft') {
     paymentMethod = 'eft';
   }
 
@@ -1007,8 +950,6 @@ async function handleRegistration(e) {
     if (payload.registration?.payment_status === 'paid') {
       notice(payload.message || 'Registration confirmed!');
       loadTournaments();
-    } else if (paymentMethod === 'card') {
-      notice('Registration created — continue to secure card payment.');
     } else {
       notice(payload.message || 'Registration created. Complete EFT with the reference shown.');
     }
@@ -1111,52 +1052,9 @@ function fileToBase64(file) {
   });
 }
 
-async function startCardPaymentFromCheckout() {
-  const panel = document.getElementById('checkout-panel');
-  const btn = document.getElementById('card-pay-btn');
-  if (!panel || !btn) return;
-
-  const email = panel.dataset.email;
-  const amount = Number(panel.dataset.amount) || 0;
-  if (!email || amount < 1) {
-    notice('Missing payment details. Please start registration again.');
-    return;
-  }
-
-  btn.disabled = true;
-  notice('Redirecting to Paystack…');
-
-  try {
-    await startPaystackPayment({
-      type: 'tournament',
-      email,
-      amount,
-      metadata: {
-        nxt_type: 'tournament',
-        tournament_id: Number(panel.dataset.tournamentId) || undefined,
-        nxt_registration_id: panel.dataset.registrationId || undefined,
-        payment_reference: panel.dataset.paymentReference || undefined,
-        player_name: panel.dataset.playerName || undefined,
-        gamertag: panel.dataset.gamertag || undefined,
-        platform: panel.dataset.platform || 'PC',
-        ea_id: panel.dataset.eaId || undefined,
-        discord_username: panel.dataset.discord || undefined,
-        email,
-      },
-      callbackPath: '/tournaments.html',
-    });
-  } catch (err) {
-    notice(err.message || 'Could not start card payment.');
-    btn.disabled = false;
-  }
-}
-
 function initRegistrationCheckout() {
   const eftBtn = document.getElementById('eft-submit-btn');
   if (eftBtn) eftBtn.addEventListener('click', submitEftProof);
-
-  const cardBtn = document.getElementById('card-pay-btn');
-  if (cardBtn) cardBtn.addEventListener('click', startCardPaymentFromCheckout);
 
   const resetBtn = document.getElementById('checkout-reset-btn');
   if (resetBtn) {
@@ -1216,10 +1114,11 @@ function initInquiryForms() {
 
         form.reset();
         if (status) {
-          status.textContent =
-            formType === 'collab'
-              ? 'Thanks — your collab request was sent. We will review it shortly.'
-              : 'Thanks — your sponsorship enquiry was sent. We will get back to you.';
+          status.textContent = payload.notification_sent
+            ? formType === 'collab'
+              ? 'Thanks — your collab request was received. We will review it shortly.'
+              : 'Thanks — your sponsorship enquiry was received. We will get back to you.'
+            : 'Your enquiry was received, but the email notification could not be sent.';
         }
         notice(
           formType === 'collab'
@@ -1253,24 +1152,30 @@ function initPlayerAuthPage() {
     return;
   }
 
-  let mode = 'signin';
+  let mode = new URLSearchParams(location.search).get('mode') === 'signup'
+    ? 'signup'
+    : 'signin';
+  const setMode = (nextMode) => {
+    mode = nextMode;
+    document.querySelectorAll('[data-auth-mode]').forEach((button) =>
+      button.classList.toggle('active', button.getAttribute('data-auth-mode') === mode)
+    );
+    const signupOnly = mode === 'signup';
+    ['fullname-name-group', 'username-group', 'gamertag-group', 'platform-group'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = !signupOnly;
+    });
+    const submit = document.getElementById('auth-submit-btn');
+    if (submit) submit.textContent = signupOnly ? 'Create account ↗' : 'Sign in ↗';
+    const password = form.querySelector('[name="password"]');
+    if (password) password.autocomplete = signupOnly ? 'new-password' : 'current-password';
+  };
   document.querySelectorAll('[data-auth-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      mode = btn.getAttribute('data-auth-mode');
-      document.querySelectorAll('[data-auth-mode]').forEach((b) =>
-        b.classList.toggle('active', b === btn)
-      );
-      const signupOnly = mode === 'signup';
-      ['fullname-name-group', 'username-group', 'gamertag-group', 'platform-group'].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.hidden = !signupOnly;
-      });
-      const submit = document.getElementById('auth-submit-btn');
-      if (submit) submit.textContent = signupOnly ? 'Create account ↗' : 'Sign in ↗';
-      const pwd = form.querySelector('[name="password"]');
-      if (pwd) pwd.autocomplete = signupOnly ? 'new-password' : 'current-password';
+      setMode(btn.getAttribute('data-auth-mode'));
     });
   });
+  setMode(mode);
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1306,7 +1211,6 @@ function initPlayerAuthPage() {
           // Best-effort profile + player_profile (trigger may already create profile)
           await supabaseClient.from('profiles').upsert({
             id: userId,
-            email,
             full_name: String(values.full_name || '').trim() || null,
             display_name:
               String(values.username || values.full_name || '').trim() || null,
@@ -1325,16 +1229,16 @@ function initPlayerAuthPage() {
             : 'Account created. Check your email to verify, then sign in.';
         }
         if (data.session) {
-          playerAuthRedirect();
+          await playerAuthRedirect(data.user.id);
           return;
         }
       } else {
-        const { error } = await supabaseClient.auth.signInWithPassword({
+        const { data, error } = await supabaseClient.auth.signInWithPassword({
           email,
           password,
         });
         if (error) throw error;
-        playerAuthRedirect();
+        await playerAuthRedirect(data.user.id);
         return;
       }
     } catch (err) {
@@ -1342,6 +1246,82 @@ function initPlayerAuthPage() {
       notice(err.message || 'Authentication failed.');
     } finally {
       if (btn) btn.disabled = false;
+    }
+  });
+}
+
+async function initPasswordResetPage() {
+  const requestForm = document.getElementById('password-reset-request');
+  const updateForm = document.getElementById('password-reset-update');
+  const status = document.getElementById('password-reset-status');
+  if (!requestForm || !updateForm) return;
+  if (!supabaseClient) {
+    if (status) status.textContent = 'Authentication is not configured.';
+    return;
+  }
+
+  const params = new URLSearchParams(location.search);
+  const emailInput = requestForm.querySelector('[name="email"]');
+  if (emailInput && params.get('email')) emailInput.value = params.get('email');
+
+  try {
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) throw error;
+    if (data.session && params.get('mode') === 'update') {
+      requestForm.hidden = true;
+      updateForm.hidden = false;
+      if (status) status.textContent = 'Choose a new password for your account.';
+    } else if (params.get('mode') === 'update') {
+      if (status) status.textContent = 'This reset link is invalid or expired. Request a new link below.';
+    }
+  } catch (error) {
+    if (status) status.textContent = error.message || 'Unable to verify the reset link.';
+    return;
+  }
+
+  requestForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const email = String(new FormData(requestForm).get('email') || '').trim().toLowerCase();
+    const button = requestForm.querySelector('[type="submit"]');
+    if (button) button.disabled = true;
+    if (status) status.textContent = 'Sending reset link…';
+    try {
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: `${location.origin}/reset-password.html?mode=update`,
+      });
+      if (error) throw error;
+      if (status) status.textContent = 'If an account exists for that email, a password reset link has been sent.';
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Unable to send a password reset link.';
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+
+  updateForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(updateForm).entries());
+    const password = String(values.password || '');
+    const confirmPassword = String(values.confirm_password || '');
+    if (password.length < 6) {
+      if (status) status.textContent = 'Password must be at least 6 characters.';
+      return;
+    }
+    if (password !== confirmPassword) {
+      if (status) status.textContent = 'Passwords do not match.';
+      return;
+    }
+    const button = updateForm.querySelector('[type="submit"]');
+    if (button) button.disabled = true;
+    if (status) status.textContent = 'Updating password…';
+    try {
+      const { error } = await supabaseClient.auth.updateUser({ password });
+      if (error) throw error;
+      if (status) status.textContent = 'Password updated. Redirecting to sign in…';
+      setTimeout(() => (location.href = 'player-login.html'), 700);
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Unable to update your password.';
+      if (button) button.disabled = false;
     }
   });
 }
@@ -1362,14 +1342,51 @@ async function initPlayerDashboard() {
     return;
   }
 
-  const {
-    data: { session },
-  } = await supabaseClient.auth.getSession();
+  let session;
+  try {
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) throw error;
+    session = data.session;
+  } catch (error) {
+    if (loading) loading.hidden = true;
+    if (signedOut) {
+      signedOut.hidden = false;
+      const p = signedOut.querySelector('p');
+      if (p) p.textContent = error.message || 'Unable to check your session. Please refresh.';
+    }
+    return;
+  }
 
   if (loading) loading.hidden = true;
 
   if (!session) {
     if (signedOut) signedOut.hidden = false;
+    return;
+  }
+
+  let roles;
+  try {
+    roles = await getUserRoles(session.user.id);
+  } catch (error) {
+    if (signedOut) {
+      signedOut.hidden = false;
+      const p = signedOut.querySelector('p');
+      if (p) p.textContent = error.message || 'Unable to verify your account access.';
+    }
+    return;
+  }
+  if (!roles.includes('player')) {
+    if (roles.includes('superadmin')) {
+      location.replace('admin.html');
+    } else if (roles.some((role) => ['creator', 'organiser'].includes(role))) {
+      location.replace('creator-dashboard.html');
+    } else if (signedOut) {
+      signedOut.hidden = false;
+      const heading = signedOut.querySelector('h2');
+      const p = signedOut.querySelector('p');
+      if (heading) heading.textContent = 'Player access is unavailable';
+      if (p) p.textContent = 'This account does not have the player role.';
+    }
     return;
   }
 
@@ -1410,6 +1427,63 @@ async function initPlayerDashboard() {
       r.payment_status
     )
   ).length;
+  const { data: openTournaments, error: tournamentsErr } = await supabaseClient
+    .from('tournaments')
+    .select('id, name, format, status, entry_fee, starts_at, max_players, platform')
+    .in('status', ['open', 'live'])
+    .order('starts_at', { ascending: true, nullsFirst: false })
+    .limit(12);
+  const tournamentRows =
+    !tournamentsErr && Array.isArray(openTournaments) ? openTournaments : [];
+  const tournamentIds = [...new Set(rows.map((r) => r.tournament_id).filter(Boolean))];
+  const [standingsResult, announcementsResult, matchesResult] = await Promise.all([
+    tournamentIds.length
+      ? supabaseClient
+          .from('tournament_standings')
+          .select('tournament_id, player_name, wins, losses, draws, points, rank')
+          .in('tournament_id', tournamentIds)
+          .order('points', { ascending: false })
+          .limit(100)
+      : Promise.resolve({ data: [], error: null }),
+    supabaseClient
+      .from('announcements')
+      .select('id, title, body, created_at, tournament_id')
+      .eq('visibility', 'public')
+      .order('created_at', { ascending: false })
+      .limit(12),
+    tournamentIds.length
+      ? supabaseClient
+          .from('matches')
+          .select(
+            'id, tournament_id, round_label, match_number, scheduled_at, status, player1_name, player2_name, player1_registration_id, player2_registration_id, player1_score, player2_score, winner_name'
+          )
+          .in('tournament_id', tournamentIds)
+          .order('scheduled_at', { ascending: true, nullsFirst: false })
+          .limit(100)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  const standingsRows = Array.isArray(standingsResult.data) ? standingsResult.data : [];
+  const announcementRows = Array.isArray(announcementsResult.data)
+    ? announcementsResult.data
+    : [];
+  const registrationIds = new Set(rows.map((r) => r.id));
+  const playerNames = new Set(
+    rows.flatMap((r) => [r.player_name, r.gamertag].filter(Boolean).map((name) => name.toLowerCase()))
+  );
+  const matchRows = (Array.isArray(matchesResult.data) ? matchesResult.data : []).filter(
+    (match) =>
+      registrationIds.has(match.player1_registration_id) ||
+      registrationIds.has(match.player2_registration_id) ||
+      playerNames.has(String(match.player1_name || '').toLowerCase()) ||
+      playerNames.has(String(match.player2_name || '').toLowerCase())
+  );
+  const tournamentNames = new Map([
+    ...rows.map((row) => [
+      String(row.tournament_id),
+      row.tournaments?.name || 'Tournament',
+    ]),
+    ...tournamentRows.map((row) => [String(row.id), row.name]),
+  ]);
 
   if (!content) return;
 
@@ -1424,20 +1498,37 @@ async function initPlayerDashboard() {
           </div>
         </div>
 
-        <div class="dash-nav-label">Account</div>
+        <div class="dash-nav-label">Workspace</div>
         <button type="button" class="dash-nav-item active" data-section="overview">
           <span class="nav-icon">◆</span> Overview
         </button>
         <button type="button" class="dash-nav-item" data-section="registrations">
-          <span class="nav-icon">◎</span> My tournaments
+          <span class="nav-icon">◎</span> My registrations
           <span class="nav-badge">${rows.length}</span>
         </button>
+        <button type="button" class="dash-nav-item" data-section="tournaments">
+          <span class="nav-icon">▸</span> Tournaments
+        </button>
+        <button type="button" class="dash-nav-item" data-section="matches">
+          <span class="nav-icon">⚔</span> Matches
+        </button>
+        <button type="button" class="dash-nav-item" data-section="leaderboards">
+          <span class="nav-icon">♛</span> Leaderboards
+        </button>
+        <button type="button" class="dash-nav-item" data-section="announcements">
+          <span class="nav-icon">◉</span> Announcements
+          <span class="nav-badge">${announcementRows.length}</span>
+        </button>
+
+        <div class="dash-nav-label">Account</div>
         <button type="button" class="dash-nav-item" data-section="profile">
           <span class="nav-icon">★</span> Profile
         </button>
+        <button type="button" class="dash-nav-item" data-section="settings">
+          <span class="nav-icon">⚙</span> Settings
+        </button>
 
         <div class="dash-nav-label">Explore</div>
-        <a class="dash-nav-item" href="tournaments.html"><span class="nav-icon">▸</span> Enter a tournament</a>
         <a class="dash-nav-item" href="creator-dashboard.html"><span class="nav-icon">▸</span> Creator dashboard</a>
         <a class="dash-nav-item" href="shop.html"><span class="nav-icon">▸</span> NXT Supply</a>
         <a class="dash-nav-item" href="https://discord.gg/Bxsw3Aam2" target="_blank" rel="noreferrer"><span class="nav-icon">▸</span> Discord</a>
@@ -1478,8 +1569,8 @@ async function initPlayerDashboard() {
             </div>
             <div class="dash-kpi">
               <div class="kpi-label">Account</div>
-              <div class="kpi-value" style="font-size:18px;padding-top:6px">Active</div>
-              <div class="kpi-sub">Signed in</div>
+                <div class="kpi-value" style="font-size:18px;padding-top:6px">${escapeHtml(profile?.account_status || 'Active')}</div>
+                <div class="kpi-sub">Account status</div>
             </div>
           </div>
 
@@ -1492,6 +1583,18 @@ async function initPlayerDashboard() {
           </div>
         </section>
 
+        <section class="dash-section" id="section-tournaments">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">COMPETE</div>
+              <h1>Open tournaments</h1>
+              <p class="muted">Current events accepting registrations.</p>
+            </div>
+            <a class="button outline" href="tournaments.html">Browse all ↗</a>
+          </div>
+          <div id="dash-open-tournaments" class="dash-card"></div>
+        </section>
+
         <section class="dash-section" id="section-registrations">
           <div class="dash-page-header">
             <div>
@@ -1502,6 +1605,39 @@ async function initPlayerDashboard() {
             <a class="button" href="tournaments.html#register">Enter another ↗</a>
           </div>
           <div id="dash-registrations" class="admin-list"></div>
+        </section>
+
+        <section class="dash-section" id="section-matches">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">YOUR FIXTURES</div>
+              <h1>Matches</h1>
+              <p class="muted">Fixtures and results linked to your tournament entries.</p>
+            </div>
+          </div>
+          <div id="dash-player-matches" class="dash-card"></div>
+        </section>
+
+        <section class="dash-section" id="section-leaderboards">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">STANDINGS</div>
+              <h1>Leaderboards</h1>
+              <p class="muted">Standings for tournaments you have entered.</p>
+            </div>
+          </div>
+          <div id="dash-player-leaderboards" class="dash-card"></div>
+        </section>
+
+        <section class="dash-section" id="section-announcements">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">NXT UPDATES</div>
+              <h1>Announcements</h1>
+              <p class="muted">Public updates from the NXT community.</p>
+            </div>
+          </div>
+          <div id="dash-player-announcements" class="dash-card"></div>
         </section>
 
         <section class="dash-section" id="section-profile">
@@ -1552,6 +1688,31 @@ async function initPlayerDashboard() {
             <button type="submit" class="button">Save profile ↗</button>
             <p class="form-status" id="profile-status"></p>
           </form>
+        </section>
+
+        <section class="dash-section" id="section-settings">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">ACCOUNT</div>
+              <h1>Settings</h1>
+              <p class="muted">Manage your sign-in details and session.</p>
+            </div>
+          </div>
+          <div class="dash-card" style="max-width:640px">
+            <h3 style="margin-top:0">Update password</h3>
+            <form id="player-password-form">
+              <div class="form-group">
+                <label for="player-new-password">New password</label>
+                <input type="password" id="player-new-password" name="password" minlength="8" autocomplete="new-password" required>
+              </div>
+              <div class="form-group">
+                <label for="player-confirm-password">Confirm new password</label>
+                <input type="password" id="player-confirm-password" name="confirm_password" minlength="8" autocomplete="new-password" required>
+              </div>
+              <button type="submit" class="button">Update password</button>
+              <p class="form-status" id="player-password-status" role="status"></p>
+            </form>
+          </div>
         </section>
       </main>
     </div>
@@ -1608,6 +1769,97 @@ async function initPlayerDashboard() {
   renderRegCards('dash-registrations');
   renderRegCards('dash-registrations-preview', 3);
 
+  const registrationsError = regErr
+    ? `<p class="form-status" role="alert">Could not load your registrations: ${escapeHtml(regErr.message)}</p>`
+    : '';
+  if (registrationsError) {
+    ['dash-registrations', 'dash-registrations-preview'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.insertAdjacentHTML('afterbegin', registrationsError);
+    });
+  }
+
+  const tournamentList = document.getElementById('dash-open-tournaments');
+  if (tournamentList) {
+    tournamentList.innerHTML = tournamentsErr
+      ? `<p class="form-status" role="alert">Could not load tournaments: ${escapeHtml(tournamentsErr.message)}</p>`
+      : tournamentRows.length
+        ? tournamentRows.map((tournament) => `
+          <article class="admin-reg-card" style="margin-bottom:14px">
+            <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between">
+              <div>
+                <span class="dash-status open">${escapeHtml(tournament.status)}</span>
+                <h3 style="margin:8px 0 4px;font-size:16px">${escapeHtml(tournament.name)}</h3>
+                <p class="muted" style="margin:0;font-size:13px">
+                  ${escapeHtml(tournament.format || 'Tournament')} · ${escapeHtml(tournament.platform || 'Any platform')} ·
+                  ${Number(tournament.entry_fee) > 0 ? `R ${Number(tournament.entry_fee).toFixed(2)}` : 'Free entry'}
+                  ${tournament.starts_at ? ` · ${escapeHtml(new Date(tournament.starts_at).toLocaleDateString())}` : ''}
+                </p>
+              </div>
+              <a class="button outline" href="tournament.html?id=${encodeURIComponent(tournament.id)}">View event</a>
+            </div>
+          </article>`).join('')
+        : '<div class="dash-empty"><p>There are no open tournaments right now.</p><a class="button outline" href="tournaments.html">Browse tournaments</a></div>';
+  }
+
+  const matchesTarget = document.getElementById('dash-player-matches');
+  if (matchesTarget) {
+    matchesTarget.innerHTML = matchesResult.error
+      ? `<p class="form-status" role="alert">Could not load fixtures: ${escapeHtml(matchesResult.error.message)}</p>`
+      : matchRows.length
+        ? `<div class="dash-table-wrap"><table class="dash-table"><thead><tr><th>Event</th><th>Match</th><th>Fixture</th><th>Score</th><th>Status</th><th>Submit result</th></tr></thead><tbody>${matchRows.map((match) => `
+          <tr>
+            <td>${escapeHtml(tournamentNames.get(String(match.tournament_id)) || `Tournament ${match.tournament_id}`)}</td>
+            <td>${escapeHtml(match.round_label || (match.match_number ? `Match ${match.match_number}` : 'Match'))}</td>
+            <td>${escapeHtml(match.player1_name || 'TBD')} vs ${escapeHtml(match.player2_name || 'TBD')}</td>
+            <td>${match.player1_score == null || match.player2_score == null ? '—' : `${Number(match.player1_score)} – ${Number(match.player2_score)}`}</td>
+            <td>${escapeHtml(match.status || 'scheduled')}${match.scheduled_at ? `<br><span class="muted">${escapeHtml(new Date(match.scheduled_at).toLocaleString())}</span>` : ''}</td>
+            <td>${['scheduled', 'live'].includes(match.status) &&
+                (registrationIds.has(match.player1_registration_id) || registrationIds.has(match.player2_registration_id))
+              ? `<form data-match-result="${escapeHtml(match.id)}" style="min-width:190px">
+                  <input type="number" name="player1_score" min="0" step="1" required aria-label="Player one score" placeholder="P1 score">
+                  <input type="number" name="player2_score" min="0" step="1" required aria-label="Player two score" placeholder="P2 score">
+                  <button type="submit" class="button outline">Submit result</button>
+                </form>`
+              : '—'}</td>
+          </tr>`).join('')}</tbody></table></div>`
+        : rows.length
+          ? '<div class="dash-empty"><p>No fixtures are published for your tournaments yet.</p></div>'
+          : '<div class="dash-empty"><p>Register for a tournament to see your fixtures here.</p><a class="button" href="tournaments.html">Browse tournaments</a></div>';
+  }
+
+  const leaderboardTarget = document.getElementById('dash-player-leaderboards');
+  if (leaderboardTarget) {
+    leaderboardTarget.innerHTML = standingsResult.error
+      ? `<p class="form-status" role="alert">Could not load standings: ${escapeHtml(standingsResult.error.message)}</p>`
+      : standingsRows.length
+        ? `<div class="dash-table-wrap"><table class="dash-table"><thead><tr><th>Event</th><th>Rank</th><th>Player</th><th>W</th><th>L</th><th>D</th><th>Points</th></tr></thead><tbody>${standingsRows.map((standing) => `
+          <tr>
+            <td>${escapeHtml(tournamentNames.get(String(standing.tournament_id)) || `Tournament ${standing.tournament_id}`)}</td>
+            <td>${standing.rank == null ? '—' : Number(standing.rank)}</td>
+            <td>${escapeHtml(standing.player_name)}</td>
+            <td>${Number(standing.wins) || 0}</td><td>${Number(standing.losses) || 0}</td>
+            <td>${Number(standing.draws) || 0}</td><td>${Number(standing.points) || 0}</td>
+          </tr>`).join('')}</tbody></table></div>`
+        : rows.length
+          ? '<div class="dash-empty"><p>Standings are not available for your tournaments yet.</p></div>'
+          : '<div class="dash-empty"><p>Enter a tournament to follow its standings.</p><a class="button" href="tournaments.html">Browse tournaments</a></div>';
+  }
+
+  const announcementsTarget = document.getElementById('dash-player-announcements');
+  if (announcementsTarget) {
+    announcementsTarget.innerHTML = announcementsResult.error
+      ? `<p class="form-status" role="alert">Could not load announcements: ${escapeHtml(announcementsResult.error.message)}</p>`
+      : announcementRows.length
+        ? announcementRows.map((announcement) => `
+          <article class="admin-reg-card" style="margin-bottom:14px">
+            <div class="muted" style="font-size:12px">${escapeHtml(new Date(announcement.created_at).toLocaleString())}${announcement.tournament_id ? ` · ${escapeHtml(tournamentNames.get(String(announcement.tournament_id)) || `Tournament ${announcement.tournament_id}`)}` : ''}</div>
+            <h3 style="margin:8px 0;font-size:16px">${escapeHtml(announcement.title)}</h3>
+            <p style="white-space:pre-wrap;margin:0">${escapeHtml(announcement.body)}</p>
+          </article>`).join('')
+        : '<div class="dash-empty"><p>No announcements have been published yet.</p></div>';
+  }
+
   // Nav
   const sidebar = document.getElementById('dash-sidebar');
   const toggle = document.getElementById('dash-mobile-toggle');
@@ -1644,7 +1896,6 @@ async function initPlayerDashboard() {
       try {
         const { error: pErr } = await supabaseClient.from('profiles').upsert({
           id: user.id,
-          email: user.email,
           display_name: String(values.display_name || '').trim() || null,
           username: String(values.username || '').trim() || null,
           discord_username: String(values.discord_username || '').trim() || null,
@@ -1665,6 +1916,115 @@ async function initPlayerDashboard() {
       }
     });
   }
+
+  const passwordForm = document.getElementById('player-password-form');
+  passwordForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const status = document.getElementById('player-password-status');
+    const password = document.getElementById('player-new-password')?.value || '';
+    const confirmation = document.getElementById('player-confirm-password')?.value || '';
+    if (password.length < 8) {
+      if (status) status.textContent = 'Use at least 8 characters for your password.';
+      return;
+    }
+    if (password !== confirmation) {
+      if (status) status.textContent = 'Passwords do not match.';
+      return;
+    }
+    const button = passwordForm.querySelector('[type="submit"]');
+    if (button) button.disabled = true;
+    if (status) status.textContent = 'Updating password…';
+    try {
+      const { error } = await supabaseClient.auth.updateUser({ password });
+      if (error) throw error;
+      passwordForm.reset();
+      if (status) status.textContent = 'Password updated.';
+      notice('Password updated.');
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Could not update password.';
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+}
+
+async function getAdminAuthHeaders() {
+  if (!supabaseClient) {
+    throw new Error('Supabase authentication is not configured.');
+  }
+  const { data, error } = await supabaseClient.auth.getSession();
+  if (error) throw error;
+  const token = data?.session?.access_token;
+  if (!token) throw new Error('Sign in with the owner account to continue.');
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+}
+
+async function initAdminAccess() {
+  const gate = document.getElementById('admin-access-gate');
+  if (!gate) return true;
+
+  const message = document.getElementById('admin-access-message');
+  const signInLink = document.getElementById('admin-signin-link');
+  const workspace = document.getElementById('admin-control-centre');
+  const signOut = document.getElementById('admin-signout');
+  const accountLabel = document.getElementById('admin-session-label');
+  const loginUrl = gate.getAttribute('data-login-url') || 'player-login.html';
+  const deny = (text, showSignIn = false) => {
+    if (message) message.textContent = text;
+    if (signInLink) {
+      signInLink.href = loginUrl;
+      signInLink.hidden = !showSignIn;
+    }
+    gate.hidden = false;
+    if (workspace) {
+      workspace.hidden = true;
+      workspace.style.display = 'none';
+    }
+    if (signOut) signOut.hidden = true;
+    return false;
+  };
+
+  if (!supabaseClient) {
+    return deny('Supabase authentication is not configured on this deployment.');
+  }
+
+  try {
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) throw error;
+    const session = data?.session;
+    if (!session) {
+      return deny('Sign in with the authorized owner account to continue.', true);
+    }
+
+    const roles = await getUserRoles(session.user.id);
+    if (!roles.includes('superadmin')) {
+      return deny('This account is not authorized for the Admin Control Centre.');
+    }
+
+    gate.hidden = true;
+    if (workspace) {
+      workspace.hidden = false;
+      workspace.style.display = '';
+    }
+    if (signOut) {
+      signOut.hidden = false;
+      signOut.addEventListener('click', async () => {
+        const { error: signOutError } = await supabaseClient.auth.signOut();
+        if (signOutError) {
+          notice(signOutError.message);
+          return;
+        }
+        location.href = loginUrl;
+      });
+    }
+    if (accountLabel) accountLabel.textContent = `Owner session · ${session.user.email || ''}`;
+    return true;
+  } catch (error) {
+    return deny(error.message || 'Unable to verify owner access.');
+  }
 }
 
 function initAdminPaymentsPage() {
@@ -1675,20 +2035,14 @@ function initAdminPaymentsPage() {
   let lastRows = [];
 
   async function load() {
-    const key = document.getElementById('admin-key')?.value?.trim();
     const filter = document.getElementById('admin-status-filter')?.value || '';
-    if (!key) {
-      if (statusEl) statusEl.textContent = 'Enter the admin key.';
-      return;
-    }
     if (statusEl) statusEl.textContent = 'Loading…';
     try {
       const res = await fetch('/api/admin-payments', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders(),
         body: JSON.stringify({
           action: 'list',
-          admin_key: key,
           payment_status: filter || undefined,
           limit: 100,
         }),
@@ -1701,14 +2055,14 @@ function initAdminPaymentsPage() {
       const kpiRev = document.getElementById('kpi-revenue');
       if (kpiRev) kpiRev.textContent = 'R ' + revAmt.toFixed(0);
       if (statusEl) statusEl.textContent = `${lastRows.length} registration(s)`;
-      renderAdminRows(lastRows, key);
+      renderAdminRows(lastRows);
     } catch (err) {
       if (statusEl) statusEl.textContent = err.message || 'Failed';
       if (list) list.innerHTML = `<p class="muted">${escapeHtml(err.message || 'Failed')}</p>`;
     }
   }
 
-  function renderAdminRows(rows, key) {
+  function renderAdminRows(rows) {
     if (!list) return;
     if (!rows.length) {
       list.innerHTML = '<p class="muted">No registrations for this filter.</p>';
@@ -1754,10 +2108,9 @@ function initAdminPaymentsPage() {
         try {
           const res = await fetch('/api/admin-payments', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: await getAdminAuthHeaders(),
             body: JSON.stringify({
               action,
-              admin_key: key,
               registration_id: id,
             }),
           });
@@ -1873,7 +2226,15 @@ async function initCreatorDashboardV2() {
     return;
   }
 
-  const { data: { session } } = await supabaseClient.auth.getSession();
+  let session;
+  try {
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error) throw error;
+    session = data.session;
+  } catch (error) {
+    root.innerHTML = `<div class="panel" style="padding:28px;margin:24px 0"><p class="muted">${escapeHtml(error.message || 'Unable to check your session. Please refresh.')}</p></div>`;
+    return;
+  }
   if (!session) {
     root.innerHTML = `
       <div class="panel" style="padding:36px;text-align:center;margin:24px 0">
@@ -1895,17 +2256,84 @@ async function initCreatorDashboardV2() {
     .eq('id', user.id)
     .maybeSingle();
 
-  const { data: rolesData } = await supabaseClient
-    .from('user_roles')
-    .select('role')
-    .eq('user_id', user.id);
-  const roles = (rolesData || []).map((r) => r.role);
+  let roles;
+  try {
+    roles = await getUserRoles(user.id);
+  } catch (error) {
+    root.innerHTML = `<div class="panel" style="padding:28px;margin:24px 0"><p class="muted">${escapeHtml(error.message || 'Unable to verify your account access.')}</p></div>`;
+    return;
+  }
+  if (roles.includes('superadmin')) {
+    location.replace('admin.html');
+    return;
+  }
+  const { data: creatorProfile, error: creatorProfileError } = await supabaseClient
+    .from('creator_profiles')
+    .select('*')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (creatorProfileError) {
+    root.innerHTML = `<div class="panel" style="padding:28px;margin:24px 0"><p class="muted">${escapeHtml(creatorProfileError.message)}</p></div>`;
+    return;
+  }
+  const { data: creatorApplications, error: creatorApplicationError } =
+    await supabaseClient
+      .from('creator_applications')
+      .select('status, created_at')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false })
+      .limit(1);
+  if (creatorApplicationError) {
+    root.innerHTML = `<div class="panel" style="padding:28px;margin:24px 0"><p class="muted">${escapeHtml(creatorApplicationError.message)}</p></div>`;
+    return;
+  }
+  const creatorApplication = creatorApplications?.[0] || null;
+  const hasCreatorAccess =
+    roles.some((role) => ['creator', 'organiser'].includes(role)) ||
+    creatorProfile?.verification_status === 'approved' ||
+    Boolean(creatorApplication);
+  if (!hasCreatorAccess) {
+    root.innerHTML = `
+      <div class="panel" style="padding:36px;text-align:center;margin:24px 0">
+        <div class="eyebrow">CREATOR PORTAL</div>
+        <h2 style="margin:10px 0">Creator access required</h2>
+        <p class="muted">Apply to join the NXT creator network. Your creator workspace will be available after approval.</p>
+        <a class="button" href="creator-apply.html" style="margin-top:12px">Apply as a creator ↗</a>
+        <button type="button" class="outline" id="creator-signout-v2" style="margin:12px 0 0 8px">Sign out</button>
+      </div>`;
+    document.getElementById('creator-signout-v2')?.addEventListener('click', async () => {
+      const { error } = await supabaseClient.auth.signOut();
+      if (error) notice(error.message);
+      location.href = 'player-login.html';
+    });
+    return;
+  }
 
   const display =
     profile?.display_name ||
     profile?.full_name ||
     (user.email ? user.email.split('@')[0] : 'Creator');
   const initial = (display || 'C').charAt(0).toUpperCase();
+  const { data: creatorOpportunities, error: opportunitiesError } =
+    await supabaseClient
+      .from('creator_opportunities')
+      .select('id, title, opportunity_type, description, requirements, contact_url, closes_at')
+      .eq('is_published', true)
+      .order('created_at', { ascending: false })
+      .limit(20);
+  const { data: creatorCampaigns, error: campaignsError } = await supabaseClient
+    .from('creator_campaigns')
+    .select('id, title, description, requirements, starts_at, ends_at')
+    .eq('is_published', true)
+    .order('created_at', { ascending: false })
+    .limit(20);
+  const { data: creatorAnnouncements, error: creatorAnnouncementsError } =
+    await supabaseClient
+      .from('announcements')
+      .select('id, title, body, created_at')
+      .eq('visibility', 'public')
+      .order('created_at', { ascending: false })
+      .limit(12);
 
   root.innerHTML = `
     <div class="dash-layout">
@@ -1930,6 +2358,21 @@ async function initCreatorDashboardV2() {
         </button>
         <button type="button" class="dash-nav-item" data-section="fixtures">
           <span class="nav-icon">▣</span> Fixtures
+        </button>
+        <button type="button" class="dash-nav-item" data-section="creator-profile">
+          <span class="nav-icon">★</span> Creator profile
+        </button>
+        <button type="button" class="dash-nav-item" data-section="opportunities">
+          <span class="nav-icon">◈</span> Opportunities
+        </button>
+        <button type="button" class="dash-nav-item" data-section="campaigns">
+          <span class="nav-icon">✦</span> NXT campaigns
+        </button>
+        <button type="button" class="dash-nav-item" data-section="announcements">
+          <span class="nav-icon">◉</span> Announcements
+        </button>
+        <button type="button" class="dash-nav-item" data-section="creator-settings">
+          <span class="nav-icon">⚙</span> Settings
         </button>
 
         <div class="dash-nav-label">Links</div>
@@ -1988,11 +2431,13 @@ async function initCreatorDashboardV2() {
               </div>
             </div>
             <div class="dash-card">
-              <div class="dash-card-header"><h3>Role note</h3></div>
+              <div class="dash-card-header"><h3>Creator application</h3></div>
               <p class="muted" style="font-size:13px;margin:0;line-height:1.6">
-                Creating tournaments requires a <strong>creator</strong> or <strong>organiser</strong> role
-                (or an approved creator profile). Admins grant roles in SQL — see PLATFORM.md.
+                ${creatorApplication
+                  ? `Your latest application is <strong>${escapeHtml(creatorApplication.status)}</strong>, submitted ${escapeHtml(new Date(creatorApplication.created_at).toLocaleDateString())}.`
+                  : `No creator application is linked to this account.`}
               </p>
+              ${creatorApplication ? '' : '<a class="button outline" href="creator-apply.html" style="margin-top:12px">Apply to join NXT</a>'}
             </div>
           </div>
         </section>
@@ -2142,6 +2587,84 @@ async function initCreatorDashboardV2() {
             </div>
             <button type="button" class="button outline" id="result-save-btn" style="width:100%">Save result ↗</button>
             <p class="form-status" id="result-status"></p>
+            <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+            <h3 style="margin:0 0 12px;font-size:16px">Submitted results awaiting review</h3>
+            <button type="button" class="button outline" id="fixture-load-results-btn">Load submitted results</button>
+            <div class="form-status" id="fixture-review-status"></div>
+            <div id="fixture-pending-results"></div>
+          </div>
+        </section>
+
+        <section class="dash-section" id="section-creator-profile">
+          <div class="dash-page-header">
+            <div>
+              <div class="eyebrow">YOUR PRESENCE</div>
+              <h1>Creator profile</h1>
+              <p class="muted">Manage the profile and channels attached to your account.</p>
+            </div>
+          </div>
+          <form id="creator-profile-form" class="dash-card" style="max-width:720px">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="creator-profile-name">Display name</label>
+                <input id="creator-profile-name" name="display_name" maxlength="120" required>
+              </div>
+              <div class="form-group">
+                <label for="creator-profile-category">Category</label>
+                <input id="creator-profile-category" name="category" maxlength="120">
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="creator-profile-bio">Bio</label>
+              <textarea id="creator-profile-bio" name="bio" rows="4" maxlength="4000"></textarea>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label for="creator-twitch">Twitch URL</label><input id="creator-twitch" name="twitch_url" type="url" maxlength="300"></div>
+              <div class="form-group"><label for="creator-youtube">YouTube URL</label><input id="creator-youtube" name="youtube_url" type="url" maxlength="300"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label for="creator-tiktok">TikTok URL</label><input id="creator-tiktok" name="tiktok_url" type="url" maxlength="300"></div>
+              <div class="form-group"><label for="creator-instagram">Instagram URL</label><input id="creator-instagram" name="instagram_url" type="url" maxlength="300"></div>
+            </div>
+            <button type="submit" class="button">Save creator profile</button>
+            <p class="form-status" id="creator-profile-status" role="status"></p>
+            <p class="muted" style="font-size:12px">Application status: ${escapeHtml(creatorProfile?.verification_status || creatorApplication?.status || 'not yet approved')}</p>
+          </form>
+        </section>
+
+        <section class="dash-section" id="section-opportunities">
+          <div class="dash-page-header">
+            <div><div class="eyebrow">GROW WITH NXT</div><h1>Partnership opportunities</h1><p class="muted">Published opportunities open to creators.</p></div>
+          </div>
+          <div id="creator-opportunities-list" class="dash-card"></div>
+        </section>
+
+        <section class="dash-section" id="section-campaigns">
+          <div class="dash-page-header">
+            <div><div class="eyebrow">CREATOR PROGRAMME</div><h1>NXT campaigns</h1><p class="muted">Campaign information published by NXT.</p></div>
+          </div>
+          <div id="creator-campaigns-list" class="dash-card"></div>
+        </section>
+
+        <section class="dash-section" id="section-announcements">
+          <div class="dash-page-header">
+            <div><div class="eyebrow">NXT UPDATES</div><h1>Announcements</h1><p class="muted">Public updates from the NXT community.</p></div>
+          </div>
+          <div id="creator-announcements-list" class="dash-card"></div>
+        </section>
+
+        <section class="dash-section" id="section-creator-settings">
+          <div class="dash-page-header">
+            <div><div class="eyebrow">ACCOUNT</div><h1>Settings</h1><p class="muted">Update your password or sign out.</p></div>
+          </div>
+          <div class="dash-card" style="max-width:640px">
+            <h3 style="margin-top:0">Update password</h3>
+            <form id="creator-password-form">
+              <div class="form-group"><label for="creator-new-password">New password</label><input id="creator-new-password" name="password" type="password" minlength="8" autocomplete="new-password" required></div>
+              <div class="form-group"><label for="creator-confirm-password">Confirm new password</label><input id="creator-confirm-password" name="confirm_password" type="password" minlength="8" autocomplete="new-password" required></div>
+              <button type="submit" class="button">Update password</button>
+              <p class="form-status" id="creator-password-status" role="status"></p>
+            </form>
           </div>
         </section>
       </main>
@@ -2167,9 +2690,148 @@ async function initCreatorDashboardV2() {
     btn.addEventListener('click', () => showSection(btn.getAttribute('data-goto')));
   });
 
+  const creatorFieldValues = {
+    'creator-profile-name': creatorProfile?.display_name || profile?.display_name || display,
+    'creator-profile-category': creatorProfile?.category,
+    'creator-profile-bio': creatorProfile?.bio,
+    'creator-twitch': creatorProfile?.twitch_url,
+    'creator-youtube': creatorProfile?.youtube_url,
+    'creator-tiktok': creatorProfile?.tiktok_url,
+    'creator-instagram': creatorProfile?.instagram_url,
+  };
+  Object.entries(creatorFieldValues).forEach(([id, value]) => {
+    const field = document.getElementById(id);
+    if (field) field.value = value || '';
+  });
+
+  function renderCreatorRecords(targetId, data, error, emptyMessage, renderItem) {
+    const target = document.getElementById(targetId);
+    if (!target) return;
+    if (error) {
+      target.innerHTML = `<p class="form-status" role="alert">Could not load data: ${escapeHtml(error.message)}</p>`;
+      return;
+    }
+    target.innerHTML = Array.isArray(data) && data.length
+      ? data.map(renderItem).join('')
+      : `<div class="dash-empty"><p>${escapeHtml(emptyMessage)}</p></div>`;
+  }
+
+  renderCreatorRecords(
+    'creator-opportunities-list',
+    creatorOpportunities,
+    opportunitiesError,
+    'No published partnership or sponsorship opportunities are available right now.',
+    (item) => {
+      const contactUrl = safeExternalHref(item.contact_url);
+      return `<article class="admin-reg-card" style="margin-bottom:14px">
+        <span class="dash-status open">${escapeHtml(item.opportunity_type)}</span>
+        <h3 style="margin:8px 0">${escapeHtml(item.title)}</h3>
+        <p style="white-space:pre-wrap">${escapeHtml(item.description)}</p>
+        ${item.requirements ? `<p class="muted" style="white-space:pre-wrap">${escapeHtml(item.requirements)}</p>` : ''}
+        ${item.closes_at ? `<p class="muted">Closes ${escapeHtml(new Date(item.closes_at).toLocaleDateString())}</p>` : ''}
+        ${contactUrl ? `<a class="button outline" href="${escapeHtml(contactUrl)}" target="_blank" rel="noopener noreferrer">View opportunity ↗</a>` : ''}
+        ${item.contact_url && !contactUrl ? '<p class="muted">The opportunity link is unavailable because its URL is invalid.</p>' : ''}
+      </article>`;
+    }
+  );
+  renderCreatorRecords(
+    'creator-campaigns-list',
+    creatorCampaigns,
+    campaignsError,
+    'No NXT campaigns have been published yet.',
+    (item) => `<article class="admin-reg-card" style="margin-bottom:14px">
+      <h3 style="margin-top:0">${escapeHtml(item.title)}</h3>
+      <p style="white-space:pre-wrap">${escapeHtml(item.description)}</p>
+      ${item.requirements ? `<p class="muted" style="white-space:pre-wrap">${escapeHtml(item.requirements)}</p>` : ''}
+      ${item.starts_at || item.ends_at ? `<p class="muted">${item.starts_at ? `Starts ${escapeHtml(new Date(item.starts_at).toLocaleDateString())}` : ''}${item.ends_at ? ` · Ends ${escapeHtml(new Date(item.ends_at).toLocaleDateString())}` : ''}</p>` : ''}
+    </article>`
+  );
+  renderCreatorRecords(
+    'creator-announcements-list',
+    creatorAnnouncements,
+    creatorAnnouncementsError,
+    'No announcements have been published yet.',
+    (item) => `<article class="admin-reg-card" style="margin-bottom:14px">
+      <p class="muted" style="font-size:12px">${escapeHtml(new Date(item.created_at).toLocaleString())}</p>
+      <h3>${escapeHtml(item.title)}</h3>
+      <p style="white-space:pre-wrap">${escapeHtml(item.body)}</p>
+    </article>`
+  );
+
   document.getElementById('creator-signout-v2')?.addEventListener('click', async () => {
-    await supabaseClient.auth.signOut();
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) {
+      notice(error.message);
+      return;
+    }
     location.href = 'creator-login.html';
+  });
+
+  const creatorProfileForm = document.getElementById('creator-profile-form');
+  creatorProfileForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const status = document.getElementById('creator-profile-status');
+    const values = Object.fromEntries(new FormData(creatorProfileForm).entries());
+    const slugBase = String(values.display_name || 'creator')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 50) || 'creator';
+    const fields = {
+      user_id: user.id,
+      display_name: String(values.display_name || '').trim(),
+      slug: creatorProfile?.slug || `${slugBase}-${user.id.slice(0, 6)}`,
+      category: String(values.category || '').trim() || null,
+      bio: String(values.bio || '').trim() || null,
+      twitch_url: String(values.twitch_url || '').trim() || null,
+      youtube_url: String(values.youtube_url || '').trim() || null,
+      tiktok_url: String(values.tiktok_url || '').trim() || null,
+      instagram_url: String(values.instagram_url || '').trim() || null,
+    };
+    const submit = creatorProfileForm.querySelector('[type="submit"]');
+    if (submit) submit.disabled = true;
+    if (status) status.textContent = 'Saving profile…';
+    try {
+      const { error } = await supabaseClient.from('creator_profiles').upsert(fields, {
+        onConflict: 'user_id',
+      });
+      if (error) throw error;
+      if (status) status.textContent = 'Creator profile saved.';
+      notice('Creator profile saved.');
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Could not save your profile.';
+      notice(error.message || 'Could not save your profile.');
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  });
+
+  const creatorPasswordForm = document.getElementById('creator-password-form');
+  creatorPasswordForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const status = document.getElementById('creator-password-status');
+    const password = document.getElementById('creator-new-password')?.value || '';
+    const confirmation = document.getElementById('creator-confirm-password')?.value || '';
+    if (password.length < 8 || password !== confirmation) {
+      if (status) status.textContent = password.length < 8
+        ? 'Use at least 8 characters for your password.'
+        : 'Passwords do not match.';
+      return;
+    }
+    const submit = creatorPasswordForm.querySelector('[type="submit"]');
+    if (submit) submit.disabled = true;
+    if (status) status.textContent = 'Updating password…';
+    try {
+      const { error } = await supabaseClient.auth.updateUser({ password });
+      if (error) throw error;
+      creatorPasswordForm.reset();
+      if (status) status.textContent = 'Password updated.';
+      notice('Password updated.');
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Could not update password.';
+    } finally {
+      if (submit) submit.disabled = false;
+    }
   });
 
   // Load games
@@ -2338,7 +3000,7 @@ async function initCreatorDashboardV2() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
-          action: 'result',
+          action: 'update_result',
           match_id,
           player1_score: Number(p1) || 0,
           player2_score: Number(p2) || 0,
@@ -2350,6 +3012,64 @@ async function initCreatorDashboardV2() {
       notice(payload.message || 'Result saved');
     } catch (err) {
       if (status) status.textContent = err.message || 'Failed';
+    }
+  });
+
+  document.getElementById('fixture-load-results-btn')?.addEventListener('click', async () => {
+    const status = document.getElementById('fixture-review-status');
+    const target = document.getElementById('fixture-pending-results');
+    const tournament_id = Number(document.getElementById('fixture-tournament-id')?.value);
+    if (!Number.isSafeInteger(tournament_id) || tournament_id < 1) {
+      if (status) status.textContent = 'Enter a valid tournament ID first.';
+      return;
+    }
+    if (status) status.textContent = 'Loading submitted results…';
+    try {
+      const response = await fetch('/api/matches', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action: 'list_results', tournament_id }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Could not load results.');
+      const pendingResults = (payload.results || []).filter((item) => item.status === 'pending');
+      if (status) status.textContent = `${pendingResults.length} pending result(s).`;
+      target.innerHTML = pendingResults.length
+        ? pendingResults.map((item) => `<article class="panel" style="padding:12px;margin:10px 0">
+            <p>${escapeHtml(item.matches?.round_label || `Match ${item.matches?.match_number || ''}`)} · ${escapeHtml(item.matches?.player1_name || 'P1')} vs ${escapeHtml(item.matches?.player2_name || 'P2')}</p>
+            <p>Submitted score: ${Number(item.player1_score)} – ${Number(item.player2_score)}</p>
+            <div class="dash-toolbar">
+              <button type="button" class="button" data-result-review="approved" data-result-id="${escapeHtml(item.id)}">Approve</button>
+              <button type="button" class="outline" data-result-review="rejected" data-result-id="${escapeHtml(item.id)}">Reject</button>
+            </div>
+          </article>`).join('')
+        : '<p class="muted">No pending submissions.</p>';
+      target.querySelectorAll('[data-result-review]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const review = await fetch('/api/matches', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+              body: JSON.stringify({
+                action: 'review_result',
+                result_id: button.getAttribute('data-result-id'),
+                decision: button.getAttribute('data-result-review'),
+              }),
+            });
+            const result = await review.json().catch(() => ({}));
+            if (!review.ok) throw new Error(result.error || 'Could not review result.');
+            notice(result.message || 'Result reviewed.');
+            document.getElementById('fixture-load-results-btn')?.click();
+          } catch (error) {
+            notice(error.message || 'Could not review result.');
+            button.disabled = false;
+          }
+        });
+      });
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Could not load results.';
+      target.innerHTML = '';
     }
   });
 }
@@ -2585,20 +3305,14 @@ function initAdminCreatorApplications() {
   if (!loadBtn || !list) return;
 
   async function load() {
-    const key = document.getElementById('admin-key')?.value?.trim();
     const filter = document.getElementById('creator-app-filter')?.value ?? 'pending';
-    if (!key) {
-      if (statusEl) statusEl.textContent = 'Enter the admin key above.';
-      return;
-    }
     if (statusEl) statusEl.textContent = 'Loading…';
     try {
       const res = await fetch('/api/creator-applications', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders(),
         body: JSON.stringify({
           action: 'list',
-          admin_key: key,
           status: filter || undefined,
         }),
       });
@@ -2637,10 +3351,9 @@ function initAdminCreatorApplications() {
           try {
             const res2 = await fetch('/api/creator-applications', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: await getAdminAuthHeaders(),
               body: JSON.stringify({
                 action: 'review',
-                admin_key: key,
                 application_id: btn.getAttribute('data-id'),
                 decision: btn.getAttribute('data-creator-decision'),
               }),
@@ -2671,20 +3384,14 @@ function initAdminShopOrders() {
   if (!loadBtn || !list) return;
 
   async function load() {
-    const key = document.getElementById('admin-key')?.value?.trim();
     const filter = document.getElementById('admin-shop-status-filter')?.value || '';
-    if (!key) {
-      if (statusEl) statusEl.textContent = 'Enter the admin key above.';
-      return;
-    }
     if (statusEl) statusEl.textContent = 'Loading…';
     try {
       const res = await fetch('/api/admin-shop-orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAdminAuthHeaders(),
         body: JSON.stringify({
           action: 'list',
-          admin_key: key,
           payment_status: filter || undefined,
         }),
       });
@@ -2717,7 +3424,9 @@ function initAdminShopOrders() {
           <h3 style="margin:8px 0 4px;font-size:16px">${escapeHtml(o.order_number || '')}</h3>
           <p class="muted" style="margin:0;font-size:13px">
             ${escapeHtml(o.customer_name || '')} · ${escapeHtml(o.email || '')} · ${escapeHtml(o.phone || '')}<br>
-            R ${Number(o.total_amount || 0).toFixed(2)} · ${escapeHtml(o.created_at || '').slice(0, 19)}
+            R ${Number(o.total_amount || 0).toFixed(2)} · ${escapeHtml(o.created_at || '').slice(0, 19)}<br>
+            Fulfilment: ${escapeHtml(o.fulfillment_status || 'unfulfilled')}${o.tracking_reference ? ` · Tracking: ${escapeHtml(o.tracking_reference)}` : ''}<br>
+            Refund: ${escapeHtml(o.refund_status || 'not_requested')}
           </p>
           <p style="margin:10px 0 0;font-size:13px">${items}</p>
           <p class="muted" style="margin:8px 0 0;font-size:12px">${escapeHtml(o.address || '')}</p>
@@ -2726,12 +3435,32 @@ function initAdminShopOrders() {
               ? `<p class="muted" style="margin:6px 0 0;font-size:12px">Proof: ${escapeHtml(o.proof_file_name)}</p>`
               : ''
           }
+          <div class="form-group" style="margin-top:10px">
+            <label>Internal note / reason</label>
+            <input type="text" maxlength="500" data-shop-note="${escapeHtml(o.order_number)}" placeholder="Optional note">
+          </div>
           ${
             canReview
               ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
                    <button type="button" class="button" data-shop-action="approve" data-order="${escapeHtml(o.order_number)}">Mark paid</button>
                    <button type="button" class="outline" data-shop-action="reject" data-order="${escapeHtml(o.order_number)}">Reject</button>
                  </div>`
+              : ''
+          }
+          ${
+            o.payment_status === 'paid' || o.payment_status === 'refunded'
+              ? `<div class="dash-toolbar" style="margin-top:12px">
+                  <select data-fulfillment="${escapeHtml(o.order_number)}">
+                    ${['processing', 'shipped', 'delivered'].map((value) => `<option value="${value}" ${o.fulfillment_status === value ? 'selected' : ''}>${value}</option>`).join('')}
+                  </select>
+                  <input type="text" maxlength="120" placeholder="Tracking reference" value="${escapeHtml(o.tracking_reference || '')}" data-tracking="${escapeHtml(o.order_number)}">
+                  <button type="button" class="button outline" data-shop-action="fulfil" data-order="${escapeHtml(o.order_number)}">Update fulfilment</button>
+                  <select data-refund="${escapeHtml(o.order_number)}">
+                    ${['requested', 'approved', 'rejected', 'refunded'].map((value) => `<option value="${value}" ${o.refund_status === value ? 'selected' : ''}>Refund: ${value}</option>`).join('')}
+                  </select>
+                  <button type="button" class="outline" data-shop-action="refund" data-order="${escapeHtml(o.order_number)}">Update refund</button>
+                </div>
+                <p class="muted" style="font-size:11px">Only mark refunded after the funds have actually been returned.</p>`
               : ''
           }
         </article>`;
@@ -2742,17 +3471,23 @@ function initAdminShopOrders() {
         btn.addEventListener('click', async () => {
           const action = btn.getAttribute('data-shop-action');
           const order_number = btn.getAttribute('data-order');
-          const keyNow = document.getElementById('admin-key')?.value?.trim();
-          if (!keyNow || !order_number) return;
+          if (!order_number) return;
+          const note = document.querySelector(`[data-shop-note="${CSS.escape(order_number)}"]`)?.value || '';
+          const fulfillment_status = document.querySelector(`[data-fulfillment="${CSS.escape(order_number)}"]`)?.value;
+          const tracking_reference = document.querySelector(`[data-tracking="${CSS.escape(order_number)}"]`)?.value;
+          const refund_status = document.querySelector(`[data-refund="${CSS.escape(order_number)}"]`)?.value;
           btn.disabled = true;
           try {
             const res2 = await fetch('/api/admin-shop-orders', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: await getAdminAuthHeaders(),
               body: JSON.stringify({
                 action,
-                admin_key: keyNow,
                 order_number,
+                note,
+                fulfillment_status,
+                tracking_reference,
+                refund_status,
               }),
             });
             const p2 = await res2.json();
@@ -2772,6 +3507,515 @@ function initAdminShopOrders() {
 
   loadBtn.addEventListener('click', load);
 }
+
+function initAdminPlatform() {
+  const listApi = async (body) => {
+    const response = await fetch('/api/admin-platform', {
+      method: 'POST',
+      headers: await getAdminAuthHeaders(),
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || 'Admin request failed.');
+    return payload;
+  };
+
+  function bindList(buttonId, statusId, targetId, action, resultKey, render) {
+    const button = document.getElementById(buttonId);
+    const status = document.getElementById(statusId);
+    const target = document.getElementById(targetId);
+    if (!button || !target) return;
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      if (status) status.textContent = 'Loading…';
+      target.innerHTML = '<p class="muted">Loading…</p>';
+      try {
+        const payload = await listApi({ action });
+        const rows = payload[resultKey];
+        if (!Array.isArray(rows) || !rows.length) {
+          target.innerHTML = '<div class="dash-empty"><p>No records found.</p></div>';
+          if (status) status.textContent = '0 records';
+          return;
+        }
+        target.innerHTML = rows.map(render).join('');
+        if (status) status.textContent = `${rows.length} record(s)`;
+      } catch (error) {
+        if (status) status.textContent = error.message || 'Could not load records.';
+        target.innerHTML = `<p class="form-status" role="alert">${escapeHtml(error.message || 'Could not load records.')}</p>`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  bindList('admin-load-roster', 'admin-roster-status', 'admin-roster-list', 'list_creators', 'creators', (creator) => {
+    const links = [
+      ['Twitch', creator.twitch_url],
+      ['YouTube', creator.youtube_url],
+      ['TikTok', creator.tiktok_url],
+      ['Instagram', creator.instagram_url],
+    ].map(([label, value]) => {
+      const href = safeExternalHref(value);
+      return href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>` : '';
+    }).filter(Boolean).join(' · ');
+    return `<article class="panel admin-reg-card" style="margin-bottom:12px">
+      <span class="dash-status ${creator.verification_status === 'approved' ? 'approved' : 'pending'}">${escapeHtml(creator.verification_status)}</span>
+      <h3>${escapeHtml(creator.display_name)}</h3>
+      <p class="muted">${escapeHtml(creator.category || 'Creator')} · ${escapeHtml(creator.slug || '')}<br>User ${escapeHtml(creator.user_id)}</p>
+      <p>${links}</p>
+    </article>`;
+  });
+
+  bindList('admin-load-matches', 'admin-matches-status', 'admin-matches-list', 'list_matches', 'matches', (match) => `
+    <article class="panel admin-reg-card" style="margin-bottom:12px">
+      <span class="dash-status ${match.status === 'completed' ? 'approved' : 'pending'}">${escapeHtml(match.status)}</span>
+      <h3>${escapeHtml(match.round_label || (match.match_number ? `Match ${match.match_number}` : 'Match'))}</h3>
+      <p class="muted">${escapeHtml(match.player1_name || 'TBD')} vs ${escapeHtml(match.player2_name || 'TBD')} · Tournament ${escapeHtml(match.tournament_id)}</p>
+      <p>${match.player1_score == null || match.player2_score == null ? 'No result recorded' : `${Number(match.player1_score)} – ${Number(match.player2_score)}`}</p>
+    </article>`);
+
+  bindList('admin-load-activity', 'admin-activity-status', 'admin-activity-list', 'list_activity', 'activity', (event) => `
+    <article class="panel admin-reg-card" style="margin-bottom:10px">
+      <strong>${escapeHtml(event.action)}</strong>
+      <p class="muted" style="margin:5px 0">${escapeHtml(event.entity_type || '')} ${escapeHtml(event.entity_id || '')} · ${escapeHtml(new Date(event.created_at).toLocaleString())}</p>
+      <pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(JSON.stringify(event.meta || {}, null, 2))}</pre>
+    </article>`);
+
+  bindList('admin-load-players', 'admin-players-status', 'admin-players-list', 'list_players', 'players', (player) => `
+    <article class="panel admin-reg-card" style="margin-bottom:12px">
+      <h3>${escapeHtml(player.display_name || player.full_name || player.username || 'Player')}</h3>
+      <p class="muted">${escapeHtml(player.email || '')} · ${escapeHtml(player.account_status)}<br>${escapeHtml((player.roles || []).join(', ') || 'No roles')}</p>
+      <div class="dash-toolbar">
+        <select aria-label="Role to modify" data-role-select="${escapeHtml(player.id)}">
+          <option value="player">Player</option><option value="creator">Creator</option>
+          <option value="organiser">Organiser</option><option value="moderator">Moderator</option>
+        </select>
+        <select aria-label="Grant or revoke role" data-role-operation="${escapeHtml(player.id)}">
+          <option value="grant">Grant</option><option value="revoke">Revoke</option>
+        </select>
+        <button type="button" class="button outline" data-role-save="${escapeHtml(player.id)}">Apply role change</button>
+      </div>
+    </article>`);
+
+  document.getElementById('admin-players-list')?.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-role-save]');
+    if (!button) return;
+    const userId = button.getAttribute('data-role-save');
+    const role = document.querySelector(`[data-role-select="${userId}"]`)?.value;
+    const operation = document.querySelector(`[data-role-operation="${userId}"]`)?.value;
+    button.disabled = true;
+    try {
+      const result = await listApi({ action: 'set_role', user_id: userId, role, operation });
+      notice(result.message || 'Role updated.');
+      document.getElementById('admin-load-players')?.click();
+    } catch (error) {
+      notice(error.message || 'Could not update role.');
+      button.disabled = false;
+    }
+  });
+
+  const tournamentButton = document.getElementById('admin-load-tournaments');
+  tournamentButton?.addEventListener('click', async () => {
+    const status = document.getElementById('admin-tournaments-status');
+    const target = document.getElementById('admin-tournaments-list');
+    tournamentButton.disabled = true;
+    if (status) status.textContent = 'Loading…';
+    try {
+      const { tournaments } = await listApi({ action: 'list_tournaments' });
+      const tournamentSelector = document.getElementById('admin-review-tournament');
+      if (tournamentSelector && Array.isArray(tournaments)) {
+        tournamentSelector.innerHTML = tournaments.length
+          ? tournaments.map((item) => `<option value="${Number(item.id)}">${escapeHtml(item.name)} · #${Number(item.id)}</option>`).join('')
+          : '<option value="">No tournaments available</option>';
+      }
+      target.innerHTML = !tournaments?.length
+        ? '<div class="dash-empty"><p>No tournaments found.</p></div>'
+        : tournaments.map((tournament) => `
+          <article class="panel admin-reg-card" style="margin-bottom:14px">
+            <h3>${escapeHtml(tournament.name)}</h3>
+            <div class="form-row">
+              <div class="form-group"><label>Name</label><input value="${escapeHtml(tournament.name)}" maxlength="180" data-tournament-name="${tournament.id}"></div>
+              <div class="form-group"><label>Format</label><input value="${escapeHtml(tournament.format || '')}" maxlength="120" data-tournament-format="${tournament.id}"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label>Status</label><select data-tournament-status="${tournament.id}">${['draft','open','closed','live','completed'].map((value) => `<option value="${value}" ${tournament.status === value ? 'selected' : ''}>${value}</option>`).join('')}</select></div>
+              <div class="form-group"><label>Entry fee (ZAR)</label><input type="number" min="0" step="0.01" value="${Number(tournament.entry_fee) || 0}" data-tournament-fee="${tournament.id}"></div>
+              <div class="form-group"><label>Max players</label><input type="number" min="2" step="1" value="${tournament.max_players || ''}" data-tournament-cap="${tournament.id}"></div>
+            </div>
+            <div class="form-group"><label>Description</label><textarea rows="3" maxlength="5000" data-tournament-description="${tournament.id}">${escapeHtml(tournament.description || '')}</textarea></div>
+            <div class="form-group"><label>Rules</label><textarea rows="3" maxlength="8000" data-tournament-rules="${tournament.id}">${escapeHtml(tournament.rules || '')}</textarea></div>
+            <div class="form-group"><label>Prize description</label><input value="${escapeHtml(tournament.prize_description || '')}" maxlength="2000" data-tournament-prize="${tournament.id}"></div>
+            <div class="form-row">
+              <div class="form-group"><label>Starts at</label><input type="datetime-local" value="${tournament.starts_at ? new Date(tournament.starts_at).toISOString().slice(0, 16) : ''}" data-tournament-start="${tournament.id}"></div>
+              <div class="form-group"><label>Registration closes</label><input type="datetime-local" value="${tournament.registration_closes_at ? new Date(tournament.registration_closes_at).toISOString().slice(0, 16) : ''}" data-tournament-close="${tournament.id}"></div>
+            </div>
+            <button type="button" class="button" data-tournament-save="${tournament.id}">Save tournament</button>
+            <a class="button outline" href="tournament.html?id=${encodeURIComponent(tournament.id)}">View public page</a>
+          </article>`).join('');
+      if (status) status.textContent = `${tournaments.length} tournament(s)`;
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Could not load tournaments.';
+    } finally {
+      tournamentButton.disabled = false;
+    }
+  });
+
+  document.getElementById('admin-tournaments-list')?.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-tournament-save]');
+    if (!button) return;
+    const id = button.getAttribute('data-tournament-save');
+    button.disabled = true;
+    try {
+      const result = await listApi({
+        action: 'update_tournament',
+        tournament_id: Number(id),
+        name: document.querySelector(`[data-tournament-name="${id}"]`)?.value,
+        format: document.querySelector(`[data-tournament-format="${id}"]`)?.value,
+        description: document.querySelector(`[data-tournament-description="${id}"]`)?.value,
+        rules: document.querySelector(`[data-tournament-rules="${id}"]`)?.value,
+        prize_description: document.querySelector(`[data-tournament-prize="${id}"]`)?.value,
+        status: document.querySelector(`[data-tournament-status="${id}"]`)?.value,
+        entry_fee: document.querySelector(`[data-tournament-fee="${id}"]`)?.value,
+        max_players: document.querySelector(`[data-tournament-cap="${id}"]`)?.value || null,
+        starts_at: document.querySelector(`[data-tournament-start="${id}"]`)?.value || null,
+        registration_closes_at: document.querySelector(`[data-tournament-close="${id}"]`)?.value || null,
+      });
+      notice(result.message || 'Tournament updated.');
+      tournamentButton.click();
+    } catch (error) {
+      notice(error.message || 'Could not update tournament.');
+      button.disabled = false;
+    }
+  });
+
+  document.getElementById('admin-load-match-results')?.addEventListener('click', async () => {
+    const tournament_id = Number(document.getElementById('admin-review-tournament')?.value);
+    const status = document.getElementById('admin-match-results-status');
+    const target = document.getElementById('admin-match-results-list');
+    if (!Number.isSafeInteger(tournament_id) || tournament_id < 1) {
+      if (status) status.textContent = 'Load tournaments and choose one first.';
+      return;
+    }
+    if (status) status.textContent = 'Loading submissions…';
+    try {
+      const response = await fetch('/api/matches', {
+        method: 'POST',
+        headers: await getAdminAuthHeaders(),
+        body: JSON.stringify({ action: 'list_results', tournament_id }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'Could not load submissions.');
+      const pendingResults = (payload.results || []).filter((item) => item.status === 'pending');
+      if (status) status.textContent = `${pendingResults.length} pending submission(s).`;
+      target.innerHTML = pendingResults.length
+        ? pendingResults.map((item) => `<article class="panel admin-reg-card" style="margin-bottom:12px">
+            <h3>${escapeHtml(item.matches?.round_label || `Match ${item.matches?.match_number || ''}`)}</h3>
+            <p>${escapeHtml(item.matches?.player1_name || 'P1')} vs ${escapeHtml(item.matches?.player2_name || 'P2')}</p>
+            <p>Submitted score: ${Number(item.player1_score)} – ${Number(item.player2_score)}</p>
+            <div class="dash-toolbar">
+              <button type="button" class="button" data-admin-result-review="approved" data-result-id="${escapeHtml(item.id)}">Approve</button>
+              <button type="button" class="outline" data-admin-result-review="rejected" data-result-id="${escapeHtml(item.id)}">Reject</button>
+            </div>
+          </article>`).join('')
+        : '<div class="dash-empty"><p>No pending result submissions.</p></div>';
+      target.querySelectorAll('[data-admin-result-review]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            const review = await fetch('/api/matches', {
+              method: 'POST',
+              headers: await getAdminAuthHeaders(),
+              body: JSON.stringify({
+                action: 'review_result',
+                result_id: button.getAttribute('data-result-id'),
+                decision: button.getAttribute('data-admin-result-review'),
+              }),
+            });
+            const result = await review.json().catch(() => ({}));
+            if (!review.ok) throw new Error(result.error || 'Could not review result.');
+            notice(result.message || 'Result reviewed.');
+            document.getElementById('admin-load-match-results')?.click();
+          } catch (error) {
+            notice(error.message || 'Could not review result.');
+            button.disabled = false;
+          }
+        });
+      });
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Could not load submissions.';
+      target.innerHTML = '';
+    }
+  });
+
+  const entitySelect = document.getElementById('admin-content-entity');
+  const contentForm = document.getElementById('admin-content-form');
+  const contentList = document.getElementById('admin-content-list');
+  const contentStatus = document.getElementById('admin-content-status');
+  function updateContentFormFields() {
+    const entity = entitySelect?.value;
+    const opportunity = entity === 'creator_opportunities';
+    const campaign = entity === 'creator_campaigns';
+    const oppFields = document.getElementById('admin-opportunity-fields');
+    const dates = document.getElementById('admin-campaign-dates');
+    const requirements = document.getElementById('admin-requirements-group');
+    if (oppFields) oppFields.hidden = !opportunity;
+    if (dates) dates.hidden = !campaign;
+    if (requirements) requirements.hidden = entity === 'announcements';
+  }
+  entitySelect?.addEventListener('change', updateContentFormFields);
+  updateContentFormFields();
+
+  async function loadContent() {
+    const entity = entitySelect?.value || 'announcements';
+    contentList.innerHTML = '<p class="muted">Loading content…</p>';
+    try {
+      const { items } = await listApi({ action: 'list_content', entity });
+      contentList.innerHTML = !items?.length
+        ? '<div class="dash-empty"><p>No content has been added.</p></div>'
+        : items.map((item) => `
+          <article class="panel admin-reg-card" style="margin-bottom:12px">
+            <span class="dash-status ${item.is_published || item.visibility === 'public' ? 'approved' : 'pending'}">${item.is_published || item.visibility === 'public' ? 'published' : 'draft'}</span>
+            <h3>${escapeHtml(item.title)}</h3>
+            <p class="muted">${escapeHtml(item.opportunity_type || item.visibility || entity)}</p>
+            <p style="white-space:pre-wrap">${escapeHtml(item.description || item.body || '')}</p>
+            <div class="dash-toolbar">
+              <button type="button" class="button outline" data-content-edit="${escapeHtml(item.id)}">Edit</button>
+              <button type="button" class="outline" data-content-delete="${escapeHtml(item.id)}">Delete</button>
+            </div>
+          </article>`).join('');
+      contentList.querySelectorAll('[data-content-edit]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const item = items.find((record) => record.id === button.getAttribute('data-content-edit'));
+          if (!item) return;
+          contentForm.elements.id.value = item.id;
+          contentForm.elements.title.value = item.title || '';
+          contentForm.elements.description.value = item.description || item.body || '';
+          contentForm.elements.requirements.value = item.requirements || '';
+          contentForm.elements.opportunity_type.value = item.opportunity_type || 'partnership';
+          contentForm.elements.contact_url.value = item.contact_url || '';
+          contentForm.elements.closes_at.value = item.closes_at ? new Date(item.closes_at).toISOString().slice(0, 16) : '';
+          contentForm.elements.starts_at.value = item.starts_at ? new Date(item.starts_at).toISOString().slice(0, 16) : '';
+          contentForm.elements.ends_at.value = item.ends_at ? new Date(item.ends_at).toISOString().slice(0, 16) : '';
+          contentForm.elements.is_published.checked = item.is_published === true || item.visibility === 'public';
+          contentForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      });
+      contentList.querySelectorAll('[data-content-delete]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          if (!confirm('Delete this published content?')) return;
+          button.disabled = true;
+          try {
+            await listApi({ action: 'delete_content', entity, id: button.getAttribute('data-content-delete') });
+            await loadContent();
+          } catch (error) {
+            notice(error.message || 'Could not delete content.');
+            button.disabled = false;
+          }
+        });
+      });
+    } catch (error) {
+      contentList.innerHTML = `<p class="form-status" role="alert">${escapeHtml(error.message || 'Could not load content.')}</p>`;
+    }
+  }
+  document.getElementById('admin-content-load')?.addEventListener('click', loadContent);
+  document.getElementById('admin-content-reset')?.addEventListener('click', () => contentForm?.reset());
+  contentForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(contentForm).entries());
+    const entity = entitySelect?.value || 'announcements';
+    const body = {
+      action: 'save_content',
+      entity,
+      id: values.id || undefined,
+      title: values.title,
+      description: values.description,
+      body: values.description,
+      requirements: values.requirements,
+      opportunity_type: values.opportunity_type,
+      contact_url: values.contact_url,
+      closes_at: values.closes_at ? new Date(values.closes_at).toISOString() : null,
+      starts_at: values.starts_at ? new Date(values.starts_at).toISOString() : null,
+      ends_at: values.ends_at ? new Date(values.ends_at).toISOString() : null,
+      is_published: contentForm.elements.is_published.checked,
+      visibility: contentForm.elements.is_published.checked ? 'public' : 'private',
+    };
+    const submit = contentForm.querySelector('[type="submit"]');
+    if (submit) submit.disabled = true;
+    if (contentStatus) contentStatus.textContent = 'Saving…';
+    try {
+      await listApi(body);
+      if (contentStatus) contentStatus.textContent = 'Content saved.';
+      contentForm.reset();
+      await loadContent();
+    } catch (error) {
+      if (contentStatus) contentStatus.textContent = error.message || 'Could not save content.';
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  });
+
+  async function loadAnalytics() {
+    const status = document.getElementById('admin-analytics-status');
+    if (status) status.textContent = 'Loading analytics…';
+    try {
+      const { metrics } = await listApi({ action: 'metrics' });
+      const metricTargets = {
+        players: metrics.players,
+        creators: metrics.creators,
+        tournaments: metrics.tournaments,
+        applications: metrics.pendingApplications,
+        payments: metrics.pendingPayments,
+        orders: metrics.pendingOrders,
+      };
+      Object.entries(metricTargets).forEach(([key, value]) => setText(`analytics-${key}`, value));
+      setText('kpi-pending', String(metrics.pendingApplications + metrics.pendingPayments + metrics.pendingOrders));
+      const [payments, shop] = await Promise.allSettled([
+        fetch('/api/admin-payments', {
+          method: 'POST',
+          headers: await getAdminAuthHeaders(),
+          body: JSON.stringify({ action: 'list', limit: 1 }),
+        }).then((response) => response.json().then((payload) => {
+          if (!response.ok) throw new Error(payload.error || 'Payment analytics unavailable.');
+          return payload;
+        })),
+        fetch('/api/admin-shop-orders', {
+          method: 'POST',
+          headers: await getAdminAuthHeaders(),
+          body: JSON.stringify({ action: 'list', limit: 1 }),
+        }).then((response) => response.json().then((payload) => {
+          if (!response.ok) throw new Error(payload.error || 'Shop analytics unavailable.');
+          return payload;
+        })),
+      ]);
+      if (payments.status === 'fulfilled') {
+        setText('kpi-revenue', `R ${Number(payments.value.total_confirmed_revenue || 0).toFixed(0)}`);
+      }
+      if (shop.status === 'fulfilled') {
+        setText('kpi-shop-revenue', `R ${Number(shop.value.revenue || 0).toFixed(0)}`);
+      }
+      if (status) status.textContent = 'Analytics refreshed.';
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Could not load analytics.';
+    }
+  }
+  document.getElementById('admin-load-analytics')?.addEventListener('click', loadAnalytics);
+  loadAnalytics();
+}
+
+function initAdminPartnerships() {
+  const loadBtn = document.getElementById('admin-partnership-load');
+  const list = document.getElementById('admin-partnership-list');
+  const statusEl = document.getElementById('admin-partnership-status');
+  if (!loadBtn || !list) return;
+
+  async function adminRequest(body) {
+    const response = await fetch('/api/admin-partnerships', {
+      method: 'POST',
+      headers: await getAdminAuthHeaders(),
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || 'Partnership request failed.');
+    return payload;
+  }
+
+  async function load() {
+    if (statusEl) statusEl.textContent = 'Loading enquiries…';
+    list.innerHTML = '<p class="muted">Loading…</p>';
+    try {
+      const filter = document.getElementById('admin-partnership-filter')?.value || '';
+      const { enquiries } = await adminRequest({
+        action: 'list',
+        status: filter || undefined,
+      });
+      if (!Array.isArray(enquiries) || !enquiries.length) {
+        list.innerHTML = '<div class="dash-empty"><p>No enquiries for this filter.</p></div>';
+        if (statusEl) statusEl.textContent = '0 enquiries';
+        return;
+      }
+
+      list.innerHTML = enquiries.map((enquiry) => `
+        <article class="panel admin-reg-card" style="margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <div>
+              <span class="dash-status ${enquiry.status === 'new' ? 'pending' : 'open'}">${escapeHtml(enquiry.status)}</span>
+              <span class="muted" style="font-size:12px;margin-left:8px">${escapeHtml(enquiry.enquiry_type)}</span>
+              <h3 style="margin:8px 0 4px">${escapeHtml(enquiry.title || enquiry.brand || enquiry.name)}</h3>
+              <p class="muted" style="margin:0;font-size:13px">
+                ${escapeHtml(enquiry.name)}${enquiry.brand ? ` · ${escapeHtml(enquiry.brand)}` : ''}
+                ${enquiry.email ? ` · <a href="mailto:${encodeURIComponent(enquiry.email)}">${escapeHtml(enquiry.email)}</a>` : ''}
+                ${enquiry.interest ? `<br>Interest: ${escapeHtml(enquiry.interest)}` : ''}
+                <br>Received ${escapeHtml(new Date(enquiry.created_at).toLocaleString())}
+              </p>
+            </div>
+            <div class="form-group" style="min-width:160px;margin:0">
+              <label for="lead-status-${escapeHtml(enquiry.id)}">Lead status</label>
+              <select id="lead-status-${escapeHtml(enquiry.id)}">
+                ${['new', 'contacted', 'qualified', 'closed', 'declined'].map((value) =>
+                  `<option value="${value}" ${enquiry.status === value ? 'selected' : ''}>${value}</option>`
+                ).join('')}
+              </select>
+            </div>
+          </div>
+          <p style="white-space:pre-wrap;margin:12px 0">${escapeHtml(enquiry.details)}</p>
+          <label for="lead-note-${escapeHtml(enquiry.id)}">Contact history note</label>
+          <textarea id="lead-note-${escapeHtml(enquiry.id)}" rows="2" maxlength="2000" placeholder="Record a call, email, or next step"></textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button type="button" class="button" data-lead-save="${escapeHtml(enquiry.id)}">Save status / note</button>
+            <button type="button" class="outline" data-lead-history="${escapeHtml(enquiry.id)}">View contact history</button>
+          </div>
+          <div id="lead-history-${escapeHtml(enquiry.id)}" class="muted" style="margin-top:10px;font-size:13px"></div>
+        </article>`).join('');
+      if (statusEl) statusEl.textContent = `${enquiries.length} enquiry/enquiries`;
+
+      list.querySelectorAll('[data-lead-save]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const id = button.getAttribute('data-lead-save');
+          const leadStatus = document.getElementById(`lead-status-${id}`)?.value || '';
+          const note = document.getElementById(`lead-note-${id}`)?.value.trim() || '';
+          button.disabled = true;
+          try {
+            const result = await adminRequest({
+              action: 'update',
+              enquiry_id: id,
+              status: leadStatus,
+              note,
+            });
+            notice(result.message || 'Enquiry updated.');
+            await load();
+          } catch (error) {
+            notice(error.message || 'Could not update enquiry.');
+            button.disabled = false;
+          }
+        });
+      });
+
+      list.querySelectorAll('[data-lead-history]').forEach((button) => {
+        button.addEventListener('click', async () => {
+          const id = button.getAttribute('data-lead-history');
+          const target = document.getElementById(`lead-history-${id}`);
+          button.disabled = true;
+          try {
+            const { history } = await adminRequest({ action: 'history', enquiry_id: id });
+            target.innerHTML = Array.isArray(history) && history.length
+              ? history.map((entry) => `<p><strong>${escapeHtml(new Date(entry.created_at).toLocaleString())}</strong><br>${escapeHtml(entry.note)}</p>`).join('')
+              : '<p>No contact history recorded.</p>';
+          } catch (error) {
+            target.textContent = error.message || 'Could not load contact history.';
+          } finally {
+            button.disabled = false;
+          }
+        });
+      });
+    } catch (error) {
+      if (statusEl) statusEl.textContent = error.message || 'Could not load enquiries.';
+      list.innerHTML = `<p class="form-status" role="alert">${escapeHtml(error.message || 'Could not load enquiries.')}</p>`;
+    }
+  }
+
+  loadBtn.addEventListener('click', load);
+}
+
 
 async function initHomePage() {
   // Featured tournaments from Supabase
@@ -2808,7 +4052,7 @@ async function initHomePage() {
     box.innerHTML = '<div class="empty-state">Tournaments will appear here when the connection is ready.</div>';
   }
 
-  // Featured creators from static roster (until DB profiles drive directory)
+  // Keep the existing NXT founder profiles visible if database profiles are unavailable.
   const creatorsBox = document.getElementById('home-creators');
   if (creatorsBox && typeof NXT_CREATORS === 'object') {
     const entries = Object.entries(NXT_CREATORS).slice(0, 3);
@@ -2824,15 +4068,72 @@ async function initHomePage() {
         </article>`).join('');
     }
   }
+
+  await loadPublicCreatorDirectory();
 }
 
+async function loadPublicCreatorDirectory() {
+  const directory = document.getElementById('creator-directory');
+  const home = document.getElementById('home-creators');
+  if (!directory && !home) return;
+  if (!supabaseClient) {
+    if (directory) {
+      directory.innerHTML = '<div class="empty-state">Creator discovery will be available when the platform connection is configured.</div>';
+    }
+    return;
+  }
+
+  try {
+    const { data, error } = await supabaseClient
+      .from('creator_profiles')
+      .select('display_name,slug,bio,category,avatar_url,twitch_url,youtube_url,tiktok_url,instagram_url')
+      .eq('verification_status', 'approved')
+      .order('created_at', { ascending: false })
+      .limit(20);
+    if (error) throw error;
+    const founderNames = new Set(
+      Object.values(NXT_CREATORS).map((creator) => creator.name.toLowerCase())
+    );
+    const creators = (data || []).filter(
+      (creator) => creator.display_name && !founderNames.has(creator.display_name.toLowerCase())
+    );
+    const renderCard = (creator) => {
+      const slug = typeof creator.slug === 'string' ? creator.slug : '';
+      const avatar = safeExternalHref(creator.avatar_url);
+      return `<article class="card">
+        ${avatar ? `<img src="${escapeHtml(avatar)}" alt="" loading="lazy" style="width:64px;height:64px;object-fit:cover;border-radius:50%">` : ''}
+        <h3>${escapeHtml(creator.display_name)}</h3>
+        <p class="muted">${escapeHtml(creator.category || 'NXT creator')}</p>
+        <p>${escapeHtml((creator.bio || '').slice(0, 180))}</p>
+        ${slug ? `<a href="creator.html?id=${encodeURIComponent(slug)}">View profile</a>` : ''}
+      </article>`;
+    };
+
+    if (directory) {
+      directory.innerHTML = creators.length
+        ? creators.map(renderCard).join('')
+        : '<div class="empty-state">No additional approved creators to feature yet.</div>';
+    }
+    if (home && creators.length) {
+      const featured = creators.slice(0, 3).map(renderCard).join('');
+      home.insertAdjacentHTML('beforeend', featured);
+    }
+  } catch (error) {
+    console.error('Could not load approved creator directory:', error);
+    if (directory) {
+      directory.innerHTML = '<div class="empty-state">Approved creator profiles are temporarily unavailable.</div>';
+    }
+  }
+}
 
 document.addEventListener('DOMContentLoaded', () => {
   updateCartUI();
-  checkPaymentReturn();
   initRevealAnimations();
   initCreatorProfileLinks();
   renderCreatorProfile();
+  if (document.getElementById('creator-directory')) {
+    loadPublicCreatorDirectory();
+  }
   initCreatorAuth();
   initCreatorDashboard();
   renderTournaments();
@@ -2848,6 +4149,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const current = location.pathname.split('/').pop() || 'index.html';
   document.querySelectorAll('.links a,.mobile-menu a').forEach((a) => {
     if (a.getAttribute('href') === current) a.classList.add('active');
+  });
+  document.querySelectorAll('a[href="player-login.html"]').forEach((link) => {
+    if (link.textContent.trim().toLowerCase() === 'register') {
+      link.href = 'player-login.html?mode=signup';
+    }
   });
 
   document.addEventListener('keydown', (e) => {

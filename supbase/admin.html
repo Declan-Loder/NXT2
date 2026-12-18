@@ -8,13 +8,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="admin.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body class="admin-body">
   <div class="admin-shell">
     <aside class="admin-sidebar">
-      <a class="admin-brand" href="index.html" aria-label="NXT home">NXT<span>.</span><small>CONTROL CENTRE</small></a>
+      <a class="admin-brand" href="../index.html" aria-label="NXT home">NXT<span>.</span><small>CONTROL CENTRE</small></a>
       <div class="sidebar-label">WORKSPACE</div>
       <nav class="admin-nav" aria-label="Admin navigation">
         <a class="active" href="#overview"><span class="nav-icon">⌂</span> Overview</a>
@@ -27,17 +28,22 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="sidebar-status"><span></span><div><strong>NXT platform</strong><small>Management workspace</small></div></div>
-        <a class="back-site" href="index.html">← Back to website</a>
+        <a class="back-site" href="../index.html">← Back to website</a>
       </div>
     </aside>
 
     <main class="admin-main">
       <header class="admin-topbar">
         <div class="topbar-context"><span>WORKSPACE</span><strong>Administration / Overview</strong></div>
-        <div class="topbar-right"><span class="secure-indicator"><i></i> Private area</span><a href="index.html" class="topbar-site-link">View website ↗</a></div>
+        <div class="topbar-right"><span class="secure-indicator"><i></i> Private area</span><span id="admin-session-label"></span><button type="button" class="admin-button secondary" id="admin-signout" hidden>Sign out</button><a href="../index.html" class="topbar-site-link">View website ↗</a></div>
       </header>
 
-      <div class="admin-content">
+      <div id="admin-access-gate" class="admin-panel" data-login-url="../player-login.html" style="margin:24px;padding:24px">
+        <p class="muted" id="admin-access-message">Verifying owner access…</p>
+        <a class="admin-button" id="admin-signin-link" href="../player-login.html" hidden>Sign in ↗</a>
+      </div>
+
+      <div class="admin-content" id="admin-control-centre" hidden style="display:none">
         <section class="admin-welcome" id="overview">
           <div>
             <div class="admin-eyebrow">NXT MANAGEMENT</div>
@@ -52,14 +58,6 @@
           <a class="metric-card" href="#creators"><div class="metric-top"><span>CREATOR NETWORK</span><b>✦</b></div><strong>Creators</strong><small>Applications & creator profiles</small><span class="metric-foot">Review applications <i>→</i></span></a>
           <a class="metric-card" href="#partnerships"><div class="metric-top"><span>BUSINESS</span><b>◇</b></div><strong>Partnerships</strong><small>Sponsors & collaboration enquiries</small><span class="metric-foot">Management area <i>→</i></span></a>
           <a class="metric-card" href="#shop"><div class="metric-top"><span>NXT SUPPLY</span><b>▣</b></div><strong>Shop orders</strong><small>Orders & payment review</small><span class="metric-foot">Manage orders <i>→</i></span></a>
-        </section>
-
-        <section class="admin-section" id="access">
-          <div class="section-heading"><div><div class="admin-eyebrow">SESSION</div><h2>Admin access</h2></div><span class="section-note">Temporary access method</span></div>
-          <div class="admin-panel access-panel">
-            <div class="access-copy"><span class="access-icon">⌑</span><div><strong>Management access key</strong><p>This is the current access method. We’ll replace it with your private Supabase owner login in the security step.</p></div></div>
-            <div class="access-input"><label for="admin-key">Access key</label><input type="password" id="admin-key" placeholder="Enter current admin key" autocomplete="off"></div>
-          </div>
         </section>
 
         <section class="admin-section" id="players">
@@ -111,14 +109,15 @@
           <div class="planned-panel"><div class="planned-icon">◉</div><div><strong>Community updates</strong><p>This area is reserved for publishing announcements and important updates to the NXT website and community.</p></div></div>
         </section>
 
-        <footer class="admin-footer"><a href="index.html" class="admin-brand small">NXT<span>.</span></a><span>Private management workspace · © 2026 NXT</span><a href="index.html">Return to NXT ↗</a></footer>
+        <footer class="admin-footer"><a href="../index.html" class="admin-brand small">NXT<span>.</span></a><span>Private management workspace · © 2026 NXT</span><a href="../index.html">Return to NXT ↗</a></footer>
       </div>
     </main>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <script src="app.js"></script>
+  <script src="../app.js"></script>
   <script>
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
+      if (!await initAdminAccess()) return;
       initAdminPaymentsPage();
       initAdminCreatorApplications();
       initAdminShopOrders();

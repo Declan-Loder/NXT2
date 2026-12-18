@@ -3,35 +3,35 @@
  * Admin list / approve / reject shop orders.
  *
  * Body: {
- *   admin_key: string,
- *   action: 'list' | 'approve' | 'reject',
+ *   action: 'list' | 'approve' | 'reject' | 'fulfil' | 'refund',
  *   payment_status?: string,   // list filter
  *   order_number?: string,     // for approve/reject
  *   note?: string
  * }
  *
- * Env: NXT_ADMIN_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY (optional)
+ * Auth: verified Supabase session with the server-side superadmin role.
+ * Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY (optional)
  */
+const { requireSuperadmin } = require('./_lib/auth');
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const adminKey = process.env.NXT_ADMIN_KEY;
   const supabaseUrl = process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-  if (!adminKey || !supabaseUrl || !serviceKey) {
+  const authorization = await requireSuperadmin(req);
+  if (authorization.error) {
+    return res.status(authorization.status).json({ error: authorization.error });
+  }
+  if (!supabaseUrl || !serviceKey) {
     return res.status(500).json({ error: 'Admin service is not configured.' });
   }
 
   const body = req.body && typeof req.body === 'object' ? req.body : {};
-  const provided = typeof body.admin_key === 'string' ? body.admin_key.trim() : '';
-  if (!provided || provided !== adminKey) {
-    return res.status(401).json({ error: 'Invalid admin key.' });
-  }
-
   const action = typeof body.action === 'string' ? body.action.trim() : 'list';
 
   try {
@@ -78,7 +78,7 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    if (action === 'approve' || action === 'reject') {
+    if (['approve', 'reject', 'fulfil', 'refund'].includes(action)) {
       const orderNumber =
         typeof body.order_number === 'string'
           ? body.order_number.trim().toUpperCase()
@@ -108,6 +108,93 @@ module.exports = async function handler(req, res) {
         return res.status(404).json({ error: 'Order not found.' });
       }
 
+      if (action === 'fulfil') {
+        const fulfillmentStatus =
+          typeof body.fulfillment_status === 'string' ? body.fulfillment_status.trim() : '';
+        const trackingReference =
+          typeof body.tracking_reference === 'string' ? body.tracking_reference.trim().slice(0, 120) : '';
+        if (!['processing', 'shipped', 'delivered'].includes(fulfillmentStatus)) {
+          return res.status(400).json({ error: 'Valid fulfillment_status is required.' });
+        }
+        if (order.payment_status !== 'paid') {
+          return res.status(409).json({ error: 'Only paid orders can enter fulfilment.' });
+        }
+        const update = await fetch(
+          `${supabaseUrl}/rest/v1/shop_orders?id=eq.${order.id}`,
+          {
+            method: 'PATCH',
+            headers: {
+              apikey: serviceKey,
+              Authorization: `Bearer ${serviceKey}`,
+              'Content-Type': 'application/json',
+              Prefer: 'return=representation',
+            },
+            body: JSON.stringify({
+              fulfillment_status: fulfillmentStatus,
+              tracking_reference: trackingReference || null,
+              fulfilled_at: ['shipped', 'delivered'].includes(fulfillmentStatus)
+                ? new Date().toISOString()
+                : null,
+              reviewed_at: new Date().toISOString(),
+              reviewed_by: authorization.user.id,
+              admin_note: note || order.admin_note || null,
+            }),
+          }
+        );
+        if (!update.ok) {
+          console.error('Order fulfilment update failed:', await update.text());
+          return res.status(502).json({ error: 'Could not update order fulfilment.' });
+        }
+        const updated = await update.json();
+        return res.status(200).json({
+          success: true,
+          message: `Order fulfilment marked ${fulfillmentStatus}.`,
+          order: Array.isArray(updated) ? updated[0] : updated,
+        });
+      }
+
+      if (action === 'refund') {
+        const refundStatus =
+          typeof body.refund_status === 'string' ? body.refund_status.trim() : '';
+        if (!['requested', 'approved', 'rejected', 'refunded'].includes(refundStatus)) {
+          return res.status(400).json({ error: 'Valid refund_status is required.' });
+        }
+        if (refundStatus !== 'rejected' && order.payment_status !== 'paid' && order.payment_status !== 'refunded') {
+          return res.status(409).json({ error: 'A refund can only be recorded for a paid order.' });
+        }
+        const update = await fetch(
+          `${supabaseUrl}/rest/v1/shop_orders?id=eq.${order.id}`,
+          {
+            method: 'PATCH',
+            headers: {
+              apikey: serviceKey,
+              Authorization: `Bearer ${serviceKey}`,
+              'Content-Type': 'application/json',
+              Prefer: 'return=representation',
+            },
+            body: JSON.stringify({
+              refund_status: refundStatus,
+              refund_note: note || order.refund_note || null,
+              payment_status: refundStatus === 'refunded' ? 'refunded' : order.payment_status,
+              reviewed_at: new Date().toISOString(),
+              reviewed_by: authorization.user.id,
+            }),
+          }
+        );
+        if (!update.ok) {
+          console.error('Order refund update failed:', await update.text());
+          return res.status(502).json({ error: 'Could not update refund record.' });
+        }
+        const updated = await update.json();
+        return res.status(200).json({
+          success: true,
+          message: refundStatus === 'refunded'
+            ? 'Order marked refunded. Use this only after funds have actually been returned.'
+            : `Refund marked ${refundStatus}.`,
+          order: Array.isArray(updated) ? updated[0] : updated,
+        });
+      }
+
       if (action === 'approve') {
         if (order.payment_status === 'paid') {
           return res.status(200).json({
@@ -116,8 +203,8 @@ module.exports = async function handler(req, res) {
             order,
           });
         }
-        if (order.payment_status === 'cancelled') {
-          return res.status(400).json({ error: 'Cannot approve a cancelled order.' });
+        if (['cancelled', 'refunded'].includes(order.payment_status)) {
+          return res.status(400).json({ error: `Cannot approve a ${order.payment_status} order.` });
         }
 
         const patchRes = await fetch(
@@ -155,7 +242,7 @@ module.exports = async function handler(req, res) {
       }
 
       // reject
-      if (['paid', 'cancelled'].includes(order.payment_status)) {
+      if (['paid', 'cancelled', 'refunded'].includes(order.payment_status)) {
         return res.status(400).json({
           error: `Cannot reject an order that is ${order.payment_status}.`,
         });

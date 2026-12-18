@@ -3,8 +3,10 @@
  * actions: list | create | update_result | set_status
  *
  * list: public (no auth required) — body: { action, tournament_id }
- * create / update_result / set_status: Bearer auth + organiser/admin
+ * create / update_result / set_status: Bearer auth + tournament owner/superadmin
  */
+const { canManageTournament } = require('./_lib/tournament-permissions');
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -51,7 +53,7 @@ module.exports = async function handler(req, res) {
           return res.status(200).json({
             success: true,
             matches: [],
-            message: 'Run supabase/fixtures.sql to enable fixtures.',
+            message: 'Run supbase/fixtures.sql to enable fixtures.',
           });
         }
         console.error(err);
@@ -88,8 +90,6 @@ module.exports = async function handler(req, res) {
     );
     const roleRows = rolesRes.ok ? await rolesRes.json() : [];
     const roles = new Set((Array.isArray(roleRows) ? roleRows : []).map((r) => r.role));
-    const isAdmin = roles.has('admin') || roles.has('superadmin');
-
     async function assertCanManage(tournamentId) {
       const tRes = await fetch(
         `${supabaseUrl}/rest/v1/tournaments?id=eq.${tournamentId}&select=id,organiser_id`,
@@ -103,10 +103,201 @@ module.exports = async function handler(req, res) {
       const rows = tRes.ok ? await tRes.json() : [];
       const t = Array.isArray(rows) ? rows[0] : null;
       if (!t) return { ok: false, error: 'Tournament not found.', status: 404 };
-      if (t.organiser_id !== user.id && !isAdmin) {
+      if (!canManageTournament(roles, user.id, t.organiser_id)) {
         return { ok: false, error: 'Not authorised to manage this tournament.', status: 403 };
       }
       return { ok: true, tournament: t };
+    }
+
+    if (action === 'submit_result') {
+      const matchId = clean(body.match_id, 80);
+      const p1 = Number(body.player1_score);
+      const p2 = Number(body.player2_score);
+      if (!/^[0-9a-f-]{36}$/i.test(matchId) ||
+          !Number.isInteger(p1) || p1 < 0 ||
+          !Number.isInteger(p2) || p2 < 0) {
+        return res.status(400).json({ error: 'A valid match and non-negative integer scores are required.' });
+      }
+
+      const matchResponse = await fetch(
+        `${supabaseUrl}/rest/v1/matches?id=eq.${encodeURIComponent(matchId)}&select=id,status,player1_registration_id,player2_registration_id`,
+        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+      );
+      if (!matchResponse.ok) return res.status(502).json({ error: 'Could not load match.' });
+      const matchRows = await matchResponse.json();
+      const match = matchRows[0];
+      if (!match) return res.status(404).json({ error: 'Match not found.' });
+      if (!['scheduled', 'live'].includes(match.status)) {
+        return res.status(409).json({ error: 'This match is not accepting result submissions.' });
+      }
+
+      const registrationIds = [
+        match.player1_registration_id,
+        match.player2_registration_id,
+      ].filter(Boolean);
+      if (!registrationIds.length) {
+        return res.status(403).json({ error: 'This fixture is not linked to registered players.' });
+      }
+      const participantResponse = await fetch(
+        `${supabaseUrl}/rest/v1/registrations?user_id=eq.${encodeURIComponent(user.id)}&id=in.(${registrationIds.join(',')})&select=id&limit=1`,
+        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+      );
+      if (!participantResponse.ok) {
+        console.error('Match participant check failed:', await participantResponse.text());
+        return res.status(502).json({ error: 'Could not verify match participation.' });
+      }
+      const participants = await participantResponse.json();
+      if (!participants.length) {
+        return res.status(403).json({ error: 'Only a registered match participant can submit a result.' });
+      }
+
+      const pendingResponse = await fetch(
+        `${supabaseUrl}/rest/v1/match_results?match_id=eq.${encodeURIComponent(matchId)}&submitted_by=eq.${encodeURIComponent(user.id)}&status=eq.pending&select=id&limit=1`,
+        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+      );
+      if (!pendingResponse.ok) return res.status(502).json({ error: 'Could not check previous submissions.' });
+      if ((await pendingResponse.json()).length) {
+        return res.status(409).json({ error: 'You already have a result awaiting review.' });
+      }
+
+      const submission = await fetch(`${supabaseUrl}/rest/v1/match_results`, {
+        method: 'POST',
+        headers: headersSvc,
+        body: JSON.stringify({
+          match_id: matchId,
+          submitted_by: user.id,
+          player1_score: p1,
+          player2_score: p2,
+          status: 'pending',
+        }),
+      });
+      if (!submission.ok) {
+        console.error('Match result submission failed:', await submission.text());
+        return res.status(502).json({ error: 'Could not submit result. Ensure fixtures.sql was applied.' });
+      }
+      const resultRows = await submission.json();
+      return res.status(201).json({
+        success: true,
+        result: Array.isArray(resultRows) ? resultRows[0] : resultRows,
+        message: 'Result submitted for organiser review.',
+      });
+    }
+
+    if (action === 'list_results') {
+      const tournamentId = Number(body.tournament_id);
+      if (!Number.isSafeInteger(tournamentId) || tournamentId < 1) {
+        return res.status(400).json({ error: 'Valid tournament_id is required.' });
+      }
+      const gate = await assertCanManage(tournamentId);
+      if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+      const resultsResponse = await fetch(
+        `${supabaseUrl}/rest/v1/match_results?select=*,matches(id,tournament_id,round_label,match_number,player1_name,player2_name)&matches.tournament_id=eq.${tournamentId}&order=created_at.desc&limit=100`,
+        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+      );
+      if (!resultsResponse.ok) {
+        console.error('Match result list failed:', await resultsResponse.text());
+        return res.status(502).json({ error: 'Could not load match results.' });
+      }
+      return res.status(200).json({ success: true, results: await resultsResponse.json() });
+    }
+
+    if (action === 'review_result') {
+      const resultId = clean(body.result_id, 80);
+      const decision = clean(body.decision, 20).toLowerCase();
+      if (!/^[0-9a-f-]{36}$/i.test(resultId) || !['approved', 'rejected'].includes(decision)) {
+        return res.status(400).json({ error: 'Valid result_id and decision are required.' });
+      }
+      const resultResponse = await fetch(
+        `${supabaseUrl}/rest/v1/match_results?id=eq.${encodeURIComponent(resultId)}&select=*`,
+        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+      );
+      if (!resultResponse.ok) return res.status(502).json({ error: 'Could not load result submission.' });
+      const resultRows = await resultResponse.json();
+      const result = resultRows[0];
+      if (!result) return res.status(404).json({ error: 'Result submission not found.' });
+      if (result.status !== 'pending') return res.status(409).json({ error: 'This result has already been reviewed.' });
+
+      const matchResponse = await fetch(
+        `${supabaseUrl}/rest/v1/matches?id=eq.${encodeURIComponent(result.match_id)}&select=*`,
+        { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` } }
+      );
+      if (!matchResponse.ok) return res.status(502).json({ error: 'Could not load match.' });
+      const matchRows = await matchResponse.json();
+      const match = matchRows[0];
+      if (!match) return res.status(404).json({ error: 'Match not found.' });
+      const gate = await assertCanManage(match.tournament_id);
+      if (!gate.ok) return res.status(gate.status).json({ error: gate.error });
+      if (decision === 'approved' && match.status === 'completed') {
+        return res.status(409).json({ error: 'A result is already recorded for this match.' });
+      }
+
+      if (decision === 'approved') {
+        const p1 = Number(result.player1_score);
+        const p2 = Number(result.player2_score);
+        const winner = p1 > p2 ? match.player1_name : p2 > p1 ? match.player2_name : null;
+        const matchUpdate = await fetch(
+          `${supabaseUrl}/rest/v1/matches?id=eq.${encodeURIComponent(match.id)}`,
+          {
+            method: 'PATCH',
+            headers: headersSvc,
+            body: JSON.stringify({
+              player1_score: p1,
+              player2_score: p2,
+              winner_name: winner,
+              status: 'completed',
+            }),
+          }
+        );
+        if (!matchUpdate.ok) {
+          console.error('Approved result match update failed:', await matchUpdate.text());
+          return res.status(502).json({ error: 'Could not apply approved result to match.' });
+        }
+        const resultUpdate = await fetch(
+          `${supabaseUrl}/rest/v1/match_results?id=eq.${encodeURIComponent(resultId)}`,
+          {
+            method: 'PATCH',
+            headers: headersSvc,
+            body: JSON.stringify({
+              status: 'approved',
+              reviewed_by: user.id,
+              reviewed_at: new Date().toISOString(),
+            }),
+          }
+        );
+        if (!resultUpdate.ok) {
+          console.error('Result review update failed:', await resultUpdate.text());
+          await fetch(`${supabaseUrl}/rest/v1/matches?id=eq.${encodeURIComponent(match.id)}`, {
+            method: 'PATCH',
+            headers: headersSvc,
+            body: JSON.stringify({
+              player1_score: match.player1_score,
+              player2_score: match.player2_score,
+              winner_name: match.winner_name,
+              status: match.status,
+            }),
+          });
+          return res.status(502).json({ error: 'Match was updated, but the review record could not be saved.' });
+        }
+        await updateStandings(supabaseUrl, serviceKey, match.tournament_id, match, p1, p2);
+      } else {
+        const rejectResponse = await fetch(
+          `${supabaseUrl}/rest/v1/match_results?id=eq.${encodeURIComponent(resultId)}`,
+          {
+            method: 'PATCH',
+            headers: headersSvc,
+            body: JSON.stringify({
+              status: 'rejected',
+              reviewed_by: user.id,
+              reviewed_at: new Date().toISOString(),
+            }),
+          }
+        );
+        if (!rejectResponse.ok) {
+          console.error('Result rejection failed:', await rejectResponse.text());
+          return res.status(502).json({ error: 'Could not reject result submission.' });
+        }
+      }
+      return res.status(200).json({ success: true, message: `Result ${decision}.` });
     }
 
     if (action === 'create') {

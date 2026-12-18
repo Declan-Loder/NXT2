@@ -43,6 +43,9 @@ module.exports = async function handler(req, res) {
   if (!orderNumber) {
     return res.status(400).json({ error: 'Order number is required.' });
   }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'A valid order email is required.' });
+  }
   if (!fileBase64) {
     return res.status(400).json({ error: 'Proof of payment file is required.' });
   }
@@ -79,10 +82,10 @@ module.exports = async function handler(req, res) {
     if (!order) {
       return res.status(404).json({ error: 'Order not found.' });
     }
-    if (email && order.email && order.email !== email) {
+    if (!order.email || order.email.toLowerCase() !== email) {
       return res.status(400).json({ error: 'Email does not match this order.' });
     }
-    if (['paid', 'cancelled'].includes(order.payment_status)) {
+    if (['paid', 'cancelled', 'refunded'].includes(order.payment_status)) {
       return res.status(400).json({
         error: `Order is already ${order.payment_status}.`,
       });

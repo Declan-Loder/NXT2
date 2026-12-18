@@ -14,16 +14,18 @@
 - Tournament registration form with EA ID, Discord, platform, payment method
 - Server-side registration create (`/api/registrations`) with unique IDs
 - EFT proof upload (`/api/payments-eft`) → Storage + pending verification
-- Paystack initialize + verify (card path)
 - Admin payments API (list / approve / reject / note) + `admin.html` UI
 - Creator login/dashboard shell (Supabase Auth)
-- **New:** Player login + player dashboard (registrations linked by `user_id`)
+- **New:** Player login + dashboard sections backed by Supabase
 - **New:** Platform identity schema (`profiles`, `user_roles`, `player_profiles`, `gaming_accounts`, `games`, `notifications`, …)
+- **New:** Admin management APIs for roles, tournaments, content, partnerships, shop order reviews, and activity
+- **New:** Shop EFT order creation, proof upload, owner verification, fulfilment tracking, and email-verified order lookup
 
 ### Partial
 - Creator profiles still partly hardcoded in `app.js` (`NXT_CREATORS`)
 - Tournament engine is registration-focused; fixtures/brackets still static TEAZERS markup
-- Shop cart exists; checkout not live
+- Tournament card payments are disabled while PayFast account approval is pending
+- Shop refund statuses are records only; actual money movement is manual
 - Notifications table exists; no UI emitters yet for all events
 - Guest registrations allowed without `user_id` (legacy-compatible)
 
@@ -38,8 +40,8 @@
 - Claim-by-email for legacy guest registrations
 
 ### Security posture
-- Service role + Paystack secret only on Vercel ✓
-- Admin payments gated by `NXT_ADMIN_KEY` (Stage 1; upgrade to role claim later)
+- Service role only on Vercel ✓; PayFast credentials will be added after account approval
+- Admin APIs require a verified Supabase session with the `superadmin` role
 - RLS enabled on identity tables; registration insert public for form UX, ownership via `user_id`
 - Card data never stored ✓
 - Players cannot flip payment status from the browser ✓
@@ -48,21 +50,24 @@
 - Existing static design system (dark, lime, blue)
 - TEAZERS bracket presentation until fixture engine ships
 - Resend inquiry forms
-- Paystack integration surface
+- EFT remains the temporary tournament payment path
 
 ---
 
 ## 2. Database migrations (run in order)
 
-1. `supabase/schema.sql` — registrations, payments, proofs, audit  
-2. `supabase/platform-v2.sql` — profiles, roles, player/creator, games, user_id on registrations  
+1. `supbase/schema.sql` — registrations, payments, proofs, audit
+2. `supbase/platform-v2.sql` — profiles, roles, player/creator, games, user_id on registrations
+3. `supbase/fixtures.sql` — matches, result submissions, standings
+4. `supbase/shop-orders.sql` — shop order workflow
+5. `supbase/partnerships.sql` — partnership enquiry CRM
 
 Preserve existing rows. `user_id` on registrations is nullable for legacy/guest.
 
-**Promote an admin (SQL):**
+**Grant owner access (SQL):**
 ```sql
 INSERT INTO public.user_roles (user_id, role)
-VALUES ('YOUR-AUTH-USER-UUID', 'admin')
+VALUES ('YOUR-AUTH-USER-UUID', 'superadmin')
 ON CONFLICT DO NOTHING;
 ```
 
@@ -74,10 +79,10 @@ ON CONFLICT DO NOTHING;
 |----------|----------------|
 | `SUPABASE_URL` | Server APIs |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server APIs |
-| `PAYSTACK_SECRET_KEY` | Card payments |
-| `NXT_ADMIN_KEY` | Admin payments UI/API |
 | `NXT_BANK_*` | EFT display |
-| `RESEND_API_KEY` | Collab/sponsor email |
+| `RESEND_API_KEY` | Optional enquiry/order email notifications |
+| `RESEND_FROM` | Optional verified sender |
+| `NXT_INQUIRY_EMAIL` | Optional enquiry notification recipient |
 
 Frontend anon key remains in `app.js` (publishable).
 
@@ -90,16 +95,16 @@ Frontend anon key remains in `app.js` (publishable).
 | 1 Audit + backup guidance | Done (this doc) |
 | 2 DB architecture | Done (SQL files) |
 | 3 Auth + roles foundation | Done (profiles + roles + player login) |
-| 4 Player dashboard | Done (v1: my registrations + profile) |
+| 4 Player dashboard | Implemented sections for overview, tournaments, registrations, matches, standings, announcements, profile and settings |
 | 5 Registration ↔ user link | Done (JWT → `user_id`) |
 | 6 Creator dashboard (full) | v1 live: create/list/open-close tournaments (`/api/tournaments`, creator-dashboard) |
 | 7 Multi-game tournament engine | Detail page + create flow live; fixtures still planned |
-| 8 Teams / fixtures / results | Planned |
-| 9 Payments | Done (EFT + card + admin) |
-| 10 Admin dashboard | Payments admin live; expand users/creators |
+| 8 Fixtures / results | Fixtures and result review implemented; team/bracket generation remains unsupported |
+| 9 Payments | Tournament EFT and shop EFT workflows; PayFast integration deferred pending account approval |
+| 10 Admin dashboard | Payment, creator, player, tournament, match, shop, partnership and content sections implemented |
 | 11 Notifications / community | Schema ready |
 | 12 Design consistency | Ongoing on new pages |
-| 13 Shop | Preserved, not broken |
+| 13 Shop | EFT order, proof, status lookup, payment review and fulfilment tracking implemented; external card payment and automated refunds are not |
 | 14 Security / QA | Ongoing |
 | 15 Production checklist | See below |
 
@@ -112,7 +117,7 @@ Frontend anon key remains in `app.js` (publishable).
 - [ ] Create Storage bucket policies if uploads fail  
 - [ ] Create a player account → register while logged in → confirm row has `user_id`  
 - [ ] Submit EFT proof → approve in `admin.html`  
-- [ ] Card path: Paystack test key → verify → status `paid`  
+- [ ] Configure and test PayFast after account approval; verify server-side payment notifications before marking registrations paid
 - [ ] Confirm no service role key in any HTML/JS served to browser  
 
 ---
@@ -151,6 +156,6 @@ ON CONFLICT (user_id) DO UPDATE SET verification_status = 'approved';
 
 ## Fixtures migration
 Run after platform-v2:
-3. `supabase/fixtures.sql` — matches, match_results, tournament_standings
+3. `supbase/fixtures.sql` — matches, match_results, tournament_standings
 
 API: `POST /api/matches` (list public; create/result requires organiser auth)
