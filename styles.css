@@ -1931,3 +1931,33 @@ body.dash-body {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* Homepage hero alignment: keep the NXT logo alongside the headline */
+@media (min-width: 801px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+    align-items: start;
+  }
+
+  .hero-copy {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+
+  .hero > .visual.visual-logo {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 800px) {
+  .hero-copy,
+  .hero > .visual.visual-logo {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}
