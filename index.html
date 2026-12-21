@@ -53,18 +53,19 @@
     <main>
       <section class="hero">
         <div class="hero-bg" aria-hidden="true"></div>
-        <div>
-          <div class="eyebrow">SOUTH AFRICAN GAMING &amp; CREATORS</div>
-          <h1>THE NEXT GENERATION<br>OF GAMING<br><em>STARTS HERE.</em></h1>
-          <p class="lead">Bringing South African gamers, creators and communities together through competition, collaboration and content.</p>
+        <div class="hero-copy">
+          <div class="eyebrow">South African gaming &amp; creators</div>
+          <h1>The next generation<br>of gaming<br><em>starts here.</em></h1>
+          <p class="lead">NXT brings gamers, streamers and content creators together — competitions, collaboration and community across South Africa.</p>
           <div class="actions">
-            <a class="button" href="tournaments.html">Explore Tournaments</a>
-            <a class="button outline" href="creators.html">Meet Our Creators</a>
+            <a class="button" href="tournaments.html">Explore tournaments</a>
+            <a class="button outline" href="creators.html">Meet creators</a>
+            <a class="button outline" href="player-login.html">Join NXT</a>
           </div>
-          <div class="micro">COMPETITION · CREATORS · COMMUNITY</div>
+          <div class="micro">Competition · Creators · Community</div>
         </div>
         <div class="visual visual-logo">
-          <img src="NXT_Logo.webp" alt="NXT logo" style="max-width:100%;height:auto">
+          <img class="nxt-logo-img" src="NXT_Logo.webp" alt="NXT logo" width="480" height="480" decoding="async">
         </div>
       </section>
 
@@ -73,6 +74,20 @@
         <div class="stat"><b>Create</b><span>Creator network &amp; profiles</span></div>
         <div class="stat"><b>Connect</b><span>SA community on Discord</span></div>
       </div>
+
+      <section class="section about-strip">
+        <div class="sectionhead">
+          <div>
+            <div class="kicker">About NXT</div>
+            <h2>One platform for players and creators</h2>
+          </div>
+        </div>
+        <p class="lead" style="max-width:640px;margin:0">We host competitions, grow creator careers and open partnership doors — without treating gamers or creators as an afterthought. Built in South Africa, for the local scene.</p>
+        <div class="actions" style="margin-top:20px">
+          <a class="button outline" href="about.html">Our story</a>
+          <a class="button outline" href="creator-apply.html">Apply as a creator</a>
+        </div>
+      </section>
 
       <section class="section">
         <div class="sectionhead">
@@ -95,7 +110,7 @@
           </div>
           <a class="button outline" href="creators.html">All creators</a>
         </div>
-        <div class="cards" id="home-creators"></div>
+        <div class="cards" id="home-creators"><div class="empty-state">Loading creators…</div></div>
       </section>
 
       <section class="section">
