@@ -11,7 +11,7 @@
  *      NXT_BANK_NAME, NXT_BANK_ACCOUNT_NAME, NXT_BANK_ACCOUNT_NUMBER, NXT_BANK_BRANCH_CODE,
  *      RESEND_API_KEY (optional — order still created if email fails)
  */
-const { normalizeCartItems } = require('./_lib/shop-catalog');
+const { normalizeCartItems } = require('../lib/shop-catalog');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -123,7 +123,7 @@ module.exports = async function handler(req, res) {
           items,
           total_amount: totalAmount,
           currency: 'ZAR',
-          payment_method: 'eft',
+          payment_method: 'payfast',
           payment_status: 'awaiting_payment',
         }),
       });
@@ -147,18 +147,6 @@ module.exports = async function handler(req, res) {
       return res.status(502).json({ error: 'Could not generate a unique order number.' });
     }
 
-    const bankDetails = {
-      bank_name: process.env.NXT_BANK_NAME || null,
-      account_name: process.env.NXT_BANK_ACCOUNT_NAME || null,
-      account_number: process.env.NXT_BANK_ACCOUNT_NUMBER || null,
-      branch_code: process.env.NXT_BANK_BRANCH_CODE || null,
-      reference: order.payment_reference,
-      amount: Number(order.total_amount),
-      currency: 'ZAR',
-      instructions:
-        'Use the order number exactly as the payment reference so we can match your transfer.',
-    };
-
     // Notify team (best-effort)
     const resendKey = process.env.RESEND_API_KEY;
     if (resendKey) {
@@ -167,7 +155,7 @@ module.exports = async function handler(req, res) {
           .map((i) => `  ${i.qty}× ${i.name} — R ${(i.price * i.qty).toFixed(2)}`)
           .join('\n');
         const text = [
-          'New NXT Supply order (EFT)',
+          'New NXT Supply order (PayFast)',
           '',
           `Order number: ${order.order_number}`,
           `Status: awaiting_payment`,
@@ -184,7 +172,7 @@ module.exports = async function handler(req, res) {
           'Items:',
           itemLines,
           '',
-          'Customer will pay via EFT using the order number as reference, then upload proof.',
+          'Customer will complete payment via PayFast.',
         ].join('\n');
 
         await fetch('https://api.resend.com/emails', {
@@ -220,9 +208,9 @@ module.exports = async function handler(req, res) {
         items: order.items,
         created_at: order.created_at,
       },
-      bank_details: bankDetails,
+      payfast_required: true,
       message:
-        'Order created. Pay via EFT using the order number as reference, then upload your proof of payment.',
+        'Order created. Continue to PayFast to complete payment.',
     });
   } catch (err) {
     console.error('shop-orders create failed:', err);

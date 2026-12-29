@@ -5,7 +5,7 @@
  * list: public (no auth required) — body: { action, tournament_id }
  * create / update_result / set_status: Bearer auth + tournament owner/superadmin
  */
-const { canManageTournament } = require('./_lib/tournament-permissions');
+const { canManageTournament } = require('../lib/tournament-permissions');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {

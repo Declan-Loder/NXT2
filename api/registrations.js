@@ -115,18 +115,20 @@ module.exports = async function handler(req, res) {
 
     const entryFee = Number(tournament.entry_fee) || 0;
 
-    // Infer payment method when not supplied; only EFT is currently available.
+    // Infer payment method — paid events use PayFast only (no EFT)
     if (!paymentMethod) {
-      paymentMethod = entryFee >= 1 ? 'eft' : 'free';
-    } else if (!['free', 'eft'].includes(paymentMethod)) {
+      paymentMethod = entryFee >= 1 ? 'payfast' : 'free';
+    } else if (paymentMethod === 'eft' || paymentMethod === 'card') {
+      paymentMethod = 'payfast';
+    } else if (!['free', 'payfast'].includes(paymentMethod)) {
       return res.status(400).json({
-        error: 'That payment method is not currently available. Choose EFT.',
+        error: 'That payment method is not available. Paid entries use PayFast.',
       });
     }
     if (entryFee < 1) paymentMethod = 'free';
     if (entryFee >= 1 && paymentMethod === 'free') {
       return res.status(400).json({
-        error: 'This tournament requires payment. Choose EFT.',
+        error: 'This tournament requires payment via PayFast.',
       });
     }
     if (entryFee >= 1 && !email) {
@@ -299,21 +301,6 @@ module.exports = async function handler(req, res) {
     }
 
     // Bank details for EFT (from env — never hardcode secrets)
-    const bankDetails =
-      paymentMethod === 'eft'
-        ? {
-            bank_name: process.env.NXT_BANK_NAME || null,
-            account_name: process.env.NXT_BANK_ACCOUNT_NAME || null,
-            account_number: process.env.NXT_BANK_ACCOUNT_NUMBER || null,
-            branch_code: process.env.NXT_BANK_BRANCH_CODE || null,
-            reference: paymentReference,
-            amount: entryFee,
-            currency: 'ZAR',
-            instructions:
-              'Use the payment reference exactly as shown so we can match your transfer.',
-          }
-        : null;
-
     return res.status(201).json({
       success: true,
       registration: {
@@ -324,22 +311,16 @@ module.exports = async function handler(req, res) {
         payment_method: registration.payment_method,
         payment_amount: Number(registration.payment_amount),
         tournament_id: registration.tournament_id,
-        tournament_name: tournament.name,
         player_name: registration.player_name,
         gamertag: registration.gamertag,
         platform: registration.platform,
-        ea_id: registration.ea_id,
-        discord_username: registration.discord_username,
         email: registration.email,
-        created_at: registration.created_at,
       },
-      bank_details: bankDetails,
+      payfast_required: paymentMethod === 'payfast',
       message:
         paymentMethod === 'free'
-          ? 'Registration confirmed. You are entered.'
-          : paymentMethod === 'eft'
-            ? 'Registration created. Complete EFT using the reference below, then upload proof.'
-            : 'Registration created. Continue to secure card payment.',
+          ? 'Registration confirmed. See you in the arena.'
+          : 'Registration created. Continue to PayFast to complete payment.',
     });
   } catch (err) {
     console.error('Registration create failed:', err);

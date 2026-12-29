@@ -5,7 +5,7 @@
  * Actions: list | history | update
  * Requires: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
  */
-const { requireSuperadmin } = require('./_lib/auth');
+const { requireSuperadmin } = require('../lib/auth');
 
 const STATUSES = new Set(['new', 'contacted', 'qualified', 'closed', 'declined']);
 

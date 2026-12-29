@@ -16,7 +16,7 @@
 const {
   canManageTournament,
   canOrganiseTournament,
-} = require('./_lib/tournament-permissions');
+} = require('../lib/tournament-permissions');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {

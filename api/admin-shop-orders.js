@@ -12,7 +12,7 @@
  * Auth: verified Supabase session with the server-side superadmin role.
  * Env: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY (optional)
  */
-const { requireSuperadmin } = require('./_lib/auth');
+const { requireSuperadmin } = require('../lib/auth');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {

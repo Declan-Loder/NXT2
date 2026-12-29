@@ -2,7 +2,7 @@
  * POST /api/admin-platform
  * Owner-only platform lists, content management, roles, and basic analytics.
  */
-const { requireSuperadmin } = require('./_lib/auth');
+const { requireSuperadmin } = require('../lib/auth');
 
 const TABLES = new Set([
   'announcements',

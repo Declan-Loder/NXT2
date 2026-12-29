@@ -15,7 +15,7 @@
  *
  * Requires: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
-const { requireSuperadmin } = require('./_lib/auth');
+const { requireSuperadmin } = require('../lib/auth');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {

@@ -5,7 +5,7 @@
  * apply: public (optional auth)
  * list / review: requires a verified Supabase superadmin session
  */
-const { requireSuperadmin } = require('./_lib/auth');
+const { requireSuperadmin } = require('../lib/auth');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
