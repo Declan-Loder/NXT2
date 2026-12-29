@@ -4,13 +4,11 @@ Follow this order. Do not skip steps.
 
 ## 1. Supabase (SQL Editor — run in order)
 
-1. `supbase/schema.sql` — tournaments, registrations, payments, proofs, audit
-   - If you already had an old `registrations` table and hit `payment_status does not exist`, run `supbase/migrate-existing-registrations.sql` first, then continue.
-2. `supbase/platform-v2.sql` — profiles, roles, games, creator apps, user_id on registrations, owner-only registration reads, public announcement reads
-3. `supbase/fixtures.sql` — matches, result submissions, standings
-4. `supbase/shop-orders.sql` — EFT shop orders, proof records, fulfilment and refund tracking
-5. `supbase/partnerships.sql` — partnership/sponsorship enquiry CRM and contact history
-6. Optional: `supbase/seed-demo.sql` — sample open tournament for testing
+1. `supabase/schema.sql` — tournaments, registrations, payments, proofs, audit
+   - If you already had an old `registrations` table and hit `payment_status does not exist`, run `supabase/migrate-existing-registrations.sql` first, then continue.  
+2. `supabase/platform-v2.sql` — profiles, roles, games, creator apps, user_id on registrations  
+3. `supabase/fixtures.sql` — matches, standings  
+4. Optional: `supabase/seed-demo.sql` — sample open tournament for testing  
 
 **Auth settings**
 
@@ -22,16 +20,15 @@ Follow this order. Do not skip steps.
 
 - Bucket `payment-proofs` is created by schema.sql (private)  
 
-**Grant owner access** (after first signup):
+**Promote yourself admin / creator** (after first signup):
 
 ```sql
 -- Replace with your auth user UUID from Authentication → Users
-INSERT INTO public.user_roles (user_id, role)
-VALUES ('YOUR-UUID', 'superadmin')
+INSERT INTO public.user_roles (user_id, role) VALUES
+  ('YOUR-UUID', 'admin'),
+  ('YOUR-UUID', 'creator')
 ON CONFLICT DO NOTHING;
 ```
-
-The Admin Control Centre and its API routes require a verified Supabase session with this role. Do not configure or send a shared admin key.
 
 ## 2. Vercel environment variables
 
@@ -39,13 +36,13 @@ The Admin Control Centre and its API routes require a verified Supabase session 
 |----------|----------|
 | `SUPABASE_URL` | Yes |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes (server only) |
+| `PAYSTACK_SECRET_KEY` | For card payments |
+| `NXT_ADMIN_KEY` | Admin panel + payment approve |
 | `NXT_BANK_NAME` | EFT display |
 | `NXT_BANK_ACCOUNT_NAME` | EFT display |
 | `NXT_BANK_ACCOUNT_NUMBER` | EFT display |
 | `NXT_BANK_BRANCH_CODE` | EFT display |
-| `RESEND_API_KEY` | Optional email notifications for enquiries, proofs and order updates |
-| `RESEND_FROM` | Optional verified Resend sender |
-| `NXT_INQUIRY_EMAIL` | Optional enquiry notification recipient |
+| `RESEND_API_KEY` | Collab / contact / sponsor emails |
 
 Redeploy after setting variables.
 
@@ -60,31 +57,41 @@ In `app.js`, confirm:
 
 1. Open homepage — featured tournaments load or empty state  
 2. Register player account → email verify if required → login  
-3. Confirm dashboard sections load and a player sees only their own linked registrations
-4. Open tournament → Register (must be signed in) → complete form
-5. Free event → status paid on dashboard
-6. Paid EFT → bank reference shown → upload proof → admin approves
-7. Shop EFT order → upload proof → owner verifies payment → update fulfilment/tracking; order lookup requires its order number and email.
-8. Tournament registrations are EFT-only for now. PayFast integration is deferred until the account is approved.
-9. Creator apply → admin approve → creator dashboard → create tournament → open
-10. Add fixture → player submits result → organiser reviews → standings update
-
-## Feature boundaries
-
-- Enquiries are stored in Supabase even if Resend is not configured; email is notification-only.
-- Shop refunds are status tracking only. Process the actual refund through the payment provider/bank before marking an order refunded.
-- Tournament card payments are disabled; do not enable them until the PayFast server-side flow and payment notifications are implemented.
-- The shop catalog and prices are server-authoritative in `api/_lib/shop-catalog.js`; update that catalog when products/prices change.
-- No live Supabase migration, Vercel deployment, or provider transaction has been performed as part of this code work.
+3. Open tournament → Register (must be signed in) → complete form  
+4. Free event → status paid on dashboard  
+5. Paid EFT → bank reference shown → upload proof → admin approves  
+6. Paid card → Paystack (test key) → return → paid  
+7. Creator apply → admin approve → creator dashboard → create tournament → open  
+8. Add fixture → record result → appears on tournament detail  
 
 ## 5. Security reminders
 
 - Never put service role key in HTML/JS  
 - Never commit `.env` with secrets  
-- Admin API authorization is enforced server-side with the verified Supabase `superadmin` role.
+- Rotate `NXT_ADMIN_KEY` if shared  
 
 ## 6. Git / Vercel
 
 Push the contents of the `NXT/` folder as the repository root (so `index.html` is at root).  
 Vercel project: Framework Preset **Other**, output the root.
 '''
+
+
+## PayFast (required for paid tournaments + shop)
+
+Vercel environment variables:
+
+| Variable | Notes |
+|----------|--------|
+| `PAYFAST_MERCHANT_ID` | From PayFast dashboard |
+| `PAYFAST_MERCHANT_KEY` | From PayFast dashboard |
+| `PAYFAST_PASSPHRASE` | Optional but recommended (same as in PayFast settings) |
+| `PAYFAST_SANDBOX` | `true` for sandbox testing only |
+| `SITE_URL` | Live site origin, e.g. `https://your-app.vercel.app` (used for return/notify URLs) |
+| `SUPABASE_URL` | Already used |
+| `SUPABASE_SERVICE_ROLE_KEY` | Already used |
+
+API functions on free plan (9 total):
+`payfast`, `registrations`, `shop-orders`, `tournaments`, `matches`, `inquiries`, `creator-applications`, `admin-payments`, `admin-shop-orders`
+
+Removed: EFT proof upload, Paystack, shop-orders-proof, test-email, payments-eft.

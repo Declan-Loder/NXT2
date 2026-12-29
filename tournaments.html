@@ -1,17 +1,10 @@
 <!doctype html>
 <html lang="en">
 <head>
-    
-  <title>NXT Gaming Tournaments | South Africa</title>
-  
-  <meta name="description" content="Bringing content creators and gamers together across South Africa. Discover creators, gaming tournaments, community events and partnership opportunities with NXT.">
-  
-  <link rel="canonical" href="https://www.nxtgg.online/">
-  
-  <meta property="og:title" content="NXT | South African Gaming & Creator Community">
-  <meta property="og:description" content="Bringing content creators and gamers together across South Africa. Discover the NXT community.">
-  <meta property="og:url" content="https://www.nxtgg.online/">
-  <meta property="og:type" content="website">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#08090B">
+  <title>Tournaments — NXT</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -353,16 +346,9 @@
             </div>
 
             <div class="form-group" id="payment-method-group" hidden>
-              <label>Payment method</label>
-              <div class="pay-method-grid" role="radiogroup" aria-label="Payment method">
-                <label class="pay-method-card">
-                  <input type="radio" name="payment_method" value="eft" checked>
-                  <span class="pay-method-body">
-                    <strong>EFT / Bank transfer</strong>
-                    <span class="muted">Pay with unique reference · upload proof</span>
-                  </span>
-                </label>
-              </div>
+              <p class="muted" style="margin:0;font-size:13px">
+                Paid events are charged securely via <strong>PayFast</strong> after you submit. No EFT or proof upload.
+              </p>
             </div>
 
             <button type="submit"
@@ -373,7 +359,7 @@
 
             <p class="muted" style="margin-top:12px;font-size:12px">
               Season 2 entry is R100. Use reference <strong>TeazersS2-YourGamertag</strong> and upload proof of payment.
-              Free events confirm instantly. Paid entries create a unique reference first; pay by EFT and upload proof.
+              Free events confirm instantly. Paid entries redirect to PayFast to complete payment.
             </p>
           </form>
 
@@ -409,7 +395,7 @@
                   <div class="bank-row highlight"><span>Payment reference</span><strong id="bank-reference">—</strong></div>
                 </div>
                 <p class="muted" style="font-size:12px;margin:12px 0">
-                  Use the payment reference exactly so we can match your transfer. Then upload proof below.
+                  PayFast handles payment. Your registration confirms automatically after a successful payment.
                 </p>
 
                 <div class="form-group">
@@ -423,6 +409,19 @@
                         id="eft-submit-btn"
                         style="width:100%;padding:14px">
                   Submit proof ↗
+                </button>
+              </div>
+
+              <!-- Card CTA -->
+              <div id="card-block" hidden>
+                <p class="muted" style="font-size:13px;margin:0 0 14px">
+                  You will be redirected to PayFast’s secure checkout. Your spot is confirmed only after payment succeeds.
+                </p>
+                <button type="button"
+                        class="button"
+                        id="card-pay-btn"
+                        style="width:100%;padding:14px">
+                  Pay with PayFast ↗
                 </button>
               </div>
 
@@ -466,7 +465,7 @@
     <footer class="footer">
       <a class="brand" href="index.html">NXT<span>.</span></a>
       <span>Creators. Competition. Community.</span>
-      <span>© 2026 NXT · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="refund-policy.html">Refunds</a> · <a href="shipping-policy.html">Shipping</a></span>
+      <span>© 2026 NXT · South Africa</span>
     </footer>
 
   </div>
