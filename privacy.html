@@ -13,14 +13,14 @@
 </head>
 <body>
   <div class="wrap">
-        <header class="nav">
+    <header class="nav">
       <a class="brand" href="index.html">NXT<span>.</span></a>
       <nav class="links">
         <a href="index.html">Home</a>
         <a href="tournaments.html">Tournaments</a>
         <a href="creators.html">Creators</a>
         <a href="community.html">Community</a>
-        <a href="about.html" class="active">About</a>
+        <a href="about.html">About</a>
         <a href="shop.html">Shop</a>
       </nav>
       <div class="navright">
@@ -45,25 +45,32 @@
     </div>
 
     <main>
-
-      <section class="section" style="max-width:720px;margin:32px auto">
-        <div class="panel" style="padding:28px">
+      <section class="section legal-section">
+        <div class="panel legal-panel">
           <div class="eyebrow">LEGAL</div>
-          <h1 style="margin:8px 0 16px">Privacy policy</h1>
-          <p class="muted">Last updated: November 2026</p>
-          <p>NXT ("we") operates a South African gaming and creator platform. We collect account details (email, display name, optional gaming IDs), tournament registrations, payment references and proof uploads, and messages you send via forms.</p>
+          <h1 style="margin:8px 0 8px">Privacy policy</h1>
+          <p class="muted legal-meta">Last updated: November 2026</p>
+
+          <nav class="legal-nav" aria-label="Policy pages">
+            <a href="terms.html">Terms</a>
+            <a href="refund-policy.html">Refunds</a>
+            <a href="shipping-policy.html">Shipping</a>
+            <a href="privacy.html" class="active">Privacy</a>
+          </nav>
+
+          <p>NXT ("we") operates a South African gaming and creator platform. We collect account details (email, display name, optional gaming IDs), tournament registrations, payment references and proof uploads, merchandise order and delivery details, and messages you send via forms.</p>
           <p>Data is stored in Supabase and processed on Vercel. Payment card details are handled by the payment provider — we do not store card numbers.</p>
-          <p>We use your information to run competitions, verify payments, communicate about events and improve the platform. We do not sell personal data.</p>
-          <p>You may request access or deletion of your account data by contacting NXT through the contact page or Discord, subject to legal retention needs (e.g. payment records).</p>
+          <p>We use your information to run competitions, process merchandise orders, verify payments, communicate about events and orders, and improve the platform. We do not sell personal data.</p>
+          <p>You may request access or deletion of your account data by contacting NXT through the contact page, Discord, or at <a href="mailto:info.nxtgg@gmail.com">info.nxtgg@gmail.com</a>, subject to legal retention needs (e.g. payment and order records).</p>
           <p>This policy may be updated as the platform grows. Continued use after changes means you accept the revised policy.</p>
         </div>
       </section>
-
     </main>
+
     <footer class="footer">
       <a class="brand" href="index.html">NXT<span>.</span></a>
       <span>Bringing content creators together for South Africa.</span>
-      <span>© 2026 NXT · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></span>
+      <span>© 2026 NXT · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a> · <a href="refund-policy.html">Refunds</a> · <a href="shipping-policy.html">Shipping</a></span>
     </footer>
   </div>
   <div class="toast" id="toast" role="status"></div>

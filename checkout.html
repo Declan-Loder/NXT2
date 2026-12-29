@@ -5,10 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080d16">
   <title>Checkout — NXT Supply</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <style>
     .checkout-steps { display:flex; gap:10px; flex-wrap:wrap; margin:16px 0 24px; font-size:12px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
-    .checkout-steps .on { color:var(--lime); }
+    .checkout-steps .on { color:var(--lime, #c8f52a); }
     .checkout-grid { display:grid; grid-template-columns:1.2fr .8fr; gap:22px; align-items:start; }
     @media (max-width:800px) { .checkout-grid { grid-template-columns:1fr; } }
     .step-panel[hidden] { display:none !important; }
@@ -22,265 +25,181 @@
         <a href="index.html">Home</a>
         <a href="tournaments.html">Tournaments</a>
         <a href="creators.html">Creators</a>
-        <a href="creator-login.html">Creator portal</a>
-        <a href="collab.html">Collab</a>
+        <a href="community.html">Community</a>
+        <a href="about.html">About</a>
         <a href="shop.html" class="active">Shop</a>
-        <a href="sponsors.html">Sponsors</a>
       </nav>
       <div class="navright">
-        <button class="button outline cart-btn" onclick="openCart()">
-          Cart <span class="cart-count" style="display:none">0</span>
-        </button>
-        <a class="button" href="https://discord.gg/Bxsw3Aam2" target="_blank" rel="noreferrer">Join Discord ↗</a>
-        <button class="hamburger" onclick="toggleMenu()" aria-label="Menu">
-          <span></span><span></span><span></span>
-        </button>
+        <button class="button outline cart-btn" onclick="openCart()">Cart <span class="cart-count" style="display:none">0</span></button>
+        <a class="button outline" href="player-login.html">Login</a>
+        <button class="hamburger" onclick="toggleMenu()" aria-label="Menu"><span></span><span></span><span></span></button>
       </div>
     </header>
-
     <div class="mobile-menu" id="mobile-menu">
       <a href="index.html" onclick="closeMenu()">Home</a>
       <a href="tournaments.html" onclick="closeMenu()">Tournaments</a>
-      <a href="creators.html" onclick="closeMenu()">Creators</a>
-      <a href="collab.html" onclick="closeMenu()">Collab</a>
       <a href="shop.html" onclick="closeMenu()">Shop</a>
-      <a href="sponsors.html" onclick="closeMenu()">Sponsors</a>
-      <div class="mobile-cta">
-        <a class="button" href="https://discord.gg/Bxsw3Aam2" target="_blank" rel="noreferrer">Join Discord ↗</a>
-        <button class="button outline" onclick="closeMenu(); openCart()">Open Cart</button>
-      </div>
+      <a href="player-login.html" onclick="closeMenu()">Login</a>
     </div>
 
     <main>
       <div class="page-hero">
         <div class="kicker">Checkout</div>
         <h1>Complete your order</h1>
-        <p class="muted" style="max-width:480px">
-          Secure payment via <strong>PayFast</strong>. No EFT or proof upload — you pay online and we confirm automatically.
-        </p>
+        <p class="muted" style="max-width:480px">Secure payment via <strong>PayFast</strong>. No EFT or proof upload.</p>
       </div>
-
       <div class="checkout-steps">
         <span data-step="1" class="on">1 · Details</span>
         <span data-step="2">2 · PayFast</span>
         <span data-step="3">3 · Done</span>
       </div>
-
       <section class="section" style="border-top:none;padding-top:8px">
         <div class="checkout-grid">
           <div>
-            <!-- STEP 1 -->
             <form id="order-form" class="panel step-panel" data-step-panel="1">
               <div class="form-row">
-                <div class="form-group">
-                  <label>Full name</label>
-                  <input type="text" name="name" required placeholder="Your name" autocomplete="name">
-                </div>
-                <div class="form-group">
-                  <label>Phone / WhatsApp</label>
-                  <input type="tel" name="phone" required placeholder="+27 ..." autocomplete="tel">
-                </div>
+                <div class="form-group"><label>Full name</label><input type="text" name="name" required placeholder="Your name" autocomplete="name"></div>
+                <div class="form-group"><label>Phone / WhatsApp</label><input type="tel" name="phone" required placeholder="+27 ..." autocomplete="tel"></div>
               </div>
-              <div class="form-group">
-                <label>Email</label>
-                <input type="email" name="email" required placeholder="you@email.com" autocomplete="email">
-              </div>
-              <div class="form-group">
-                <label>Delivery address</label>
-                <textarea name="address" rows="3" required placeholder="Street, suburb, city, postal code"></textarea>
-              </div>
-              <div class="form-group">
-                <label>Size / colour notes (optional)</label>
-                <textarea name="notes" rows="2" placeholder="e.g. Hoodie Size L"></textarea>
-              </div>
-              <button type="submit" class="button" style="width:100%;padding:14px" id="order-submit-btn">
-                Continue to PayFast ↗
-              </button>
+              <div class="form-group"><label>Email</label><input type="email" name="email" required placeholder="you@email.com" autocomplete="email"></div>
+              <div class="form-group"><label>Delivery address</label><textarea name="address" rows="3" required placeholder="Street, suburb, city, postal code"></textarea></div>
+              <div class="form-group"><label>Notes (optional)</label><textarea name="notes" rows="2" placeholder="Size / colour notes"></textarea></div>
+              <button type="submit" class="button" style="width:100%;padding:14px" id="order-submit-btn">Continue to PayFast ↗</button>
               <p class="form-status" id="order-form-status"></p>
-              <p class="muted" style="margin-top:12px;font-size:12px">
-                You’ll be redirected to PayFast to pay in ZAR. Your order number is created first so we can match the payment.
-              </p>
             </form>
-
-            <!-- STEP 2 (brief, then redirect) -->
             <div id="step-pay" class="panel step-panel" data-step-panel="2" hidden>
               <div class="tag">PayFast</div>
               <h3 style="margin:10px 0">Redirecting…</h3>
               <p class="muted" id="pay-order-label">Order —</p>
-              <p class="muted" style="font-size:13px">If nothing happens, use the button below.</p>
-              <button type="button" class="button" style="width:100%;padding:14px;margin-top:12px" id="retry-payfast-btn">
-                Open PayFast ↗
-              </button>
+              <button type="button" class="button" style="width:100%;padding:14px;margin-top:12px" id="retry-payfast-btn">Open PayFast ↗</button>
             </div>
-
-            <!-- STEP 3 -->
             <div id="step-done" class="panel step-panel" data-step-panel="3" hidden>
               <div class="tag">Confirmed</div>
               <h3 style="margin:10px 0">Payment successful</h3>
-              <p class="muted">
-                Order <strong id="done-order-number">—</strong> is paid. We’ll process shipping and email you updates.
-              </p>
+              <p class="muted">Order <strong id="done-order-number">—</strong> is paid.</p>
               <a class="button" href="shop.html" style="margin-top:14px;display:inline-flex">Back to shop</a>
             </div>
           </div>
-
           <div class="panel order-summary">
             <h3 style="margin-top:0">Your order</h3>
             <div id="checkout-items-summary" class="muted" style="font-size:13px;line-height:1.7;margin:12px 0">Loading cart…</div>
             <div style="display:flex;justify-content:space-between;margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font-weight:700;font-size:16px">
-              <span>Total</span>
-              <span id="checkout-total">R 0.00</span>
+              <span>Total</span><span id="checkout-total">R 0.00</span>
             </div>
             <a href="shop.html" class="button outline" style="width:100%;margin-top:16px;display:block;text-align:center">← Back to shop</a>
           </div>
         </div>
       </section>
     </main>
-
     <footer class="footer">
       <a class="brand" href="index.html">NXT<span>.</span></a>
-      <span>Creators. Competition. Community.</span>
       <span>© 2026 NXT · South Africa</span>
     </footer>
   </div>
-
   <div class="cart-overlay" id="cart-overlay" onclick="closeCart()"></div>
   <div class="cart-drawer" id="cart-drawer">
-    <div class="cart-header">
-      <strong>Your Cart</strong>
-      <button class="outline" onclick="closeCart()" style="padding:6px 12px">Close</button>
-    </div>
+    <div class="cart-header"><strong>Your Cart</strong><button class="outline" onclick="closeCart()" style="padding:6px 12px">Close</button></div>
     <div class="cart-body" id="cart-body"></div>
     <div class="cart-footer">
-      <div class="cart-total">
-        <span>Total</span>
-        <span id="cart-total-value">R 0.00</span>
-      </div>
+      <div class="cart-total"><span>Total</span><span id="cart-total-value">R 0.00</span></div>
       <a class="button" href="checkout.html" style="width:100%;display:block;text-align:center" onclick="closeCart()">Checkout ↗</a>
     </div>
   </div>
-
   <div class="toast" id="toast" role="status"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
   <script>
-    (function () {
-      let pendingOrder = null;
-
-      function setStep(n) {
-        document.querySelectorAll('.checkout-steps [data-step]').forEach((el) => {
-          el.classList.toggle('on', Number(el.getAttribute('data-step')) === n);
+  (function () {
+    let pendingOrder = null;
+    function setStep(n) {
+      document.querySelectorAll('.checkout-steps [data-step]').forEach((el) => {
+        el.classList.toggle('on', Number(el.getAttribute('data-step')) === n);
+      });
+      document.querySelectorAll('[data-step-panel]').forEach((el) => {
+        el.hidden = Number(el.getAttribute('data-step-panel')) !== n;
+      });
+    }
+    document.getElementById('order-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const btn = document.getElementById('order-submit-btn');
+      const status = document.getElementById('order-form-status');
+      const cart = typeof getCart === 'function' ? getCart() : [];
+      if (!cart.length) { notice('Your cart is empty.'); return; }
+      const data = Object.fromEntries(new FormData(form).entries());
+      if (btn) btn.disabled = true;
+      if (status) status.textContent = 'Creating order…';
+      try {
+        const res = await fetch('/api/shop-orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: data.name, email: data.email, phone: data.phone,
+            address: data.address, notes: data.notes || '', items: cart,
+          }),
         });
-        document.querySelectorAll('[data-step-panel]').forEach((el) => {
-          el.hidden = Number(el.getAttribute('data-step-panel')) !== n;
+        const payload = await res.json();
+        if (!res.ok) throw new Error(payload.error || 'Could not create order.');
+        pendingOrder = payload.order;
+        const label = document.getElementById('pay-order-label');
+        if (label) label.textContent = 'Order ' + payload.order.order_number + ' · R ' + Number(payload.order.total_amount).toFixed(2);
+        setStep(2);
+        notice('Order created — opening PayFast…');
+        await startPayFastPayment({
+          type: 'shop',
+          email: payload.order.email,
+          amount: Number(payload.order.total_amount),
+          item_name: 'NXT Supply order ' + payload.order.order_number,
+          m_payment_id: payload.order.order_number,
+          name_first: (payload.order.customer_name || 'Customer').split(/\s+/)[0],
+          return_path: '/checkout.html',
+          cancel_path: '/checkout.html',
+          metadata: { order_id: payload.order.id },
         });
+      } catch (err) {
+        if (status) status.textContent = err.message || 'Order failed.';
+        notice(err.message || 'Order failed.');
+        if (btn) btn.disabled = false;
       }
-
-      document.getElementById('order-form')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const form = e.target;
-        const btn = document.getElementById('order-submit-btn');
-        const status = document.getElementById('order-form-status');
-        const cart = typeof getCart === 'function' ? getCart() : [];
-        if (!cart.length) {
-          notice('Your cart is empty.');
-          return;
-        }
-        const data = Object.fromEntries(new FormData(form).entries());
-        if (btn) btn.disabled = true;
-        if (status) status.textContent = 'Creating order…';
-
+    });
+    document.getElementById('retry-payfast-btn')?.addEventListener('click', async () => {
+      if (!pendingOrder) { notice('Create the order first.'); return; }
+      try {
+        await startPayFastPayment({
+          type: 'shop',
+          email: pendingOrder.email,
+          amount: Number(pendingOrder.total_amount),
+          item_name: 'NXT Supply order ' + pendingOrder.order_number,
+          m_payment_id: pendingOrder.order_number,
+          name_first: (pendingOrder.customer_name || 'Customer').split(/\s+/)[0],
+          return_path: '/checkout.html',
+          cancel_path: '/checkout.html',
+        });
+      } catch (err) {
+        notice(err.message || 'Could not open PayFast.');
+      }
+    });
+    document.addEventListener('DOMContentLoaded', async () => {
+      const params = new URLSearchParams(location.search);
+      const ref = params.get('ref');
+      if (params.get('payment') === 'return' && ref) {
         try {
-          const res = await fetch('/api/shop-orders', {
+          const res = await fetch('/api/payfast', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name: data.name,
-              email: data.email,
-              phone: data.phone,
-              address: data.address,
-              notes: data.notes || '',
-              items: cart,
-            }),
+            body: JSON.stringify({ action: 'status', m_payment_id: ref }),
           });
-          const payload = await res.json();
-          if (!res.ok) throw new Error(payload.error || 'Could not create order.');
-
-          pendingOrder = payload.order;
-          const label = document.getElementById('pay-order-label');
-          if (label) {
-            label.textContent =
-              'Order ' +
-              payload.order.order_number +
-              ' · R ' +
-              Number(payload.order.total_amount).toFixed(2);
+          const data = await res.json();
+          if (data.paid) {
+            if (typeof saveCart === 'function') saveCart([]);
+            const el = document.getElementById('done-order-number');
+            if (el) el.textContent = ref;
+            setStep(3);
           }
-          setStep(2);
-          notice('Order created — opening PayFast…');
-
-          await startPayFastPayment({
-            type: 'shop',
-            email: payload.order.email,
-            amount: Number(payload.order.total_amount),
-            item_name: 'NXT Supply order ' + payload.order.order_number,
-            m_payment_id: payload.order.order_number,
-            name_first: (payload.order.customer_name || 'Customer').split(/\s+/)[0],
-            return_path: '/checkout.html',
-            cancel_path: '/checkout.html',
-            metadata: { order_id: payload.order.id },
-          });
-        } catch (err) {
-          if (status) status.textContent = err.message || 'Order failed.';
-          notice(err.message || 'Order failed.');
-          if (btn) btn.disabled = false;
-        }
-      });
-
-      document.getElementById('retry-payfast-btn')?.addEventListener('click', async () => {
-        if (!pendingOrder) {
-          notice('Create the order first.');
-          return;
-        }
-        try {
-          await startPayFastPayment({
-            type: 'shop',
-            email: pendingOrder.email,
-            amount: Number(pendingOrder.total_amount),
-            item_name: 'NXT Supply order ' + pendingOrder.order_number,
-            m_payment_id: pendingOrder.order_number,
-            name_first: (pendingOrder.customer_name || 'Customer').split(/\s+/)[0],
-            return_path: '/checkout.html',
-            cancel_path: '/checkout.html',
-          });
-        } catch (err) {
-          notice(err.message || 'Could not open PayFast.');
-        }
-      });
-
-      // Return from PayFast
-      document.addEventListener('DOMContentLoaded', async () => {
-        const params = new URLSearchParams(location.search);
-        if (params.get('payment') === 'return' || params.get('ref')) {
-          // checkPaymentReturn in app.js will run; also show done if paid
-          const ref = params.get('ref');
-          if (ref) {
-            try {
-              const res = await fetch('/api/payfast', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ action: 'status', m_payment_id: ref }),
-              });
-              const data = await res.json();
-              if (data.paid) {
-                if (typeof saveCart === 'function') saveCart([]);
-                const el = document.getElementById('done-order-number');
-                if (el) el.textContent = ref;
-                setStep(3);
-              }
-            } catch {}
-          }
-        }
-      });
-    })();
+        } catch {}
+      }
+    });
+  })();
   </script>
 </body>
 </html>
