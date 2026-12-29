@@ -294,9 +294,60 @@ async function handleStatus(req, res, body) {
   }
 }
 
+function payfastDiagnostics() {
+  // Deliberately report metadata only. Never return or log credential values.
+  const rawMerchantId = typeof process.env.PAYFAST_MERCHANT_ID === 'string'
+    ? process.env.PAYFAST_MERCHANT_ID : '';
+  const rawMerchantKey = typeof process.env.PAYFAST_MERCHANT_KEY === 'string'
+    ? process.env.PAYFAST_MERCHANT_KEY : '';
+  const rawPassphrase = typeof process.env.PAYFAST_PASSPHRASE === 'string'
+    ? process.env.PAYFAST_PASSPHRASE : '';
+  const merchantId = clean(rawMerchantId, 40);
+  const merchantKey = clean(rawMerchantKey, 40);
+  const passphrase = clean(rawPassphrase, 120);
+  const sandbox =
+    String(process.env.PAYFAST_SANDBOX || '').toLowerCase() === 'true' ||
+    process.env.PAYFAST_SANDBOX === '1';
+
+  return {
+    service: 'payfast',
+    environment: sandbox ? 'sandbox' : 'live',
+    endpoint: processUrl(),
+    merchantId: {
+      present: Boolean(merchantId),
+      trimmedLength: merchantId.length,
+      expectedEightDigits: /^\d{8}$/.test(merchantId),
+      hasOuterWhitespace: rawMerchantId !== rawMerchantId.trim(),
+      hasQuoteCharacters: /[\"']/.test(rawMerchantId),
+    },
+    merchantKey: {
+      present: Boolean(merchantKey),
+      trimmedLength: merchantKey.length,
+      hasOuterWhitespace: rawMerchantKey !== rawMerchantKey.trim(),
+      hasQuoteCharacters: /[\"']/.test(rawMerchantKey),
+      exceedsCodeLimit: rawMerchantKey.trim().length > 40,
+    },
+    passphrase: {
+      configured: Boolean(passphrase),
+      trimmedLength: passphrase.length,
+      hasOuterWhitespace: rawPassphrase !== rawPassphrase.trim(),
+      hasQuoteCharacters: /[\"']/.test(rawPassphrase),
+    },
+    credentialsLoaded: Boolean(merchantId && merchantKey),
+    note: 'Credential values are intentionally never returned.',
+  };
+}
+
 module.exports = async function handler(req, res) {
   const contentType = String(req.headers['content-type'] || '');
-  if (req.method === 'GET') return res.status(200).json({ ok: true, service: 'payfast' });
+  if (req.method === 'GET') {
+    let diagnostic = false;
+    try {
+      diagnostic = new URL(req.url, 'https://nxtgg.online').searchParams.get('diagnostic') === '1';
+    } catch (_) {}
+    if (diagnostic) return res.status(200).json(payfastDiagnostics());
+    return res.status(200).json({ ok: true, service: 'payfast' });
+  }
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST, GET');
     return res.status(405).json({ error: 'Method not allowed' });
