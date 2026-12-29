@@ -11,7 +11,7 @@
  *      NXT_BANK_NAME, NXT_BANK_ACCOUNT_NAME, NXT_BANK_ACCOUNT_NUMBER, NXT_BANK_BRANCH_CODE,
  *      RESEND_API_KEY (optional — order still created if email fails)
  */
-const { normalizeCartItems } = require('../lib/shop-catalog');
+const { normalizeCartItems } = require('./_lib/shop-catalog');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
