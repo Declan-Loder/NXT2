@@ -1,188 +1,143 @@
 <!doctype html>
 <html lang="en">
 <head>
-    <title>NXT | South African Gaming & Creator Community</title>
-  
-  <meta name="description" content="Bringing content creators and gamers together across South Africa. Discover creators, gaming tournaments, community events and partnership opportunities with NXT.">
-  
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NXT | Gaming, Creators & Community in South Africa</title>
+  <meta name="description" content="NXT brings South African gamers, streamers and content creators together through competition, collaboration and community.">
   <link rel="canonical" href="https://www.nxtgg.online/">
-  
-  <meta property="og:title" content="NXT | South African Gaming & Creator Community">
-  <meta property="og:description" content="Bringing content creators and gamers together across South Africa. Discover the NXT community.">
+  <meta property="og:title" content="NXT | Gaming, Creators & Community">
+  <meta property="og:description" content="One platform. One community. Endless possibilities. Discover South African gaming and creators with NXT.">
   <meta property="og:url" content="https://www.nxtgg.online/">
   <meta property="og:type" content="website">
+  <meta name="theme-color" content="#090b0e">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="lovable-theme.css">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
-<body>
-  <div class="wrap">
-        <header class="nav">
-      <a class="brand" href="index.html">NXT<span>.</span></a>
-      <nav class="links">
+<body class="nxt-lv-home">
+  <div class="nxt-lv-announcement">
+    <span class="nxt-lv-live-dot" aria-hidden="true"></span>
+    <span>Bringing content creators together for South Africa.</span>
+    <a href="https://discord.gg/Bxsw3Aam2" target="_blank" rel="noreferrer">Join the community <span aria-hidden="true">↗</span></a>
+  </div>
+
+  <div class="wrap nxt-lv-wrap">
+    <header class="nav nxt-lv-nav">
+      <a class="brand nxt-lv-brand" href="index.html" aria-label="NXT home">NXT<span>.</span></a>
+      <nav class="links nxt-lv-links" aria-label="Main navigation">
         <a href="index.html" class="active">Home</a>
         <a href="tournaments.html">Tournaments</a>
         <a href="creators.html">Creators</a>
         <a href="community.html">Community</a>
-        <a href="about.html">About</a>
         <a href="shop.html">Shop</a>
+        <a href="about.html">About NXT</a>
       </nav>
-      <div class="navright">
-        <a class="button outline" href="player-login.html">Login</a>
-        <a class="button" href="player-login.html">Register</a>
-        <button class="hamburger" onclick="toggleMenu()" aria-label="Menu">
-          <span></span><span></span><span></span>
-        </button>
+      <div class="navright nxt-lv-navright">
+        <a class="nxt-lv-login" href="player-login.html">Login</a>
+        <a class="button nxt-lv-join" href="player-login.html">Join NXT <span aria-hidden="true">↗</span></a>
+        <button class="hamburger" onclick="toggleMenu()" aria-label="Toggle menu" aria-expanded="false"><span></span><span></span><span></span></button>
       </div>
     </header>
-
-    <div class="mobile-menu" id="mobile-menu">
+    <nav class="mobile-menu nxt-lv-mobile" id="mobile-menu" aria-label="Mobile navigation">
       <a href="index.html" onclick="closeMenu()">Home</a>
       <a href="tournaments.html" onclick="closeMenu()">Tournaments</a>
       <a href="creators.html" onclick="closeMenu()">Creators</a>
       <a href="community.html" onclick="closeMenu()">Community</a>
-      <a href="about.html" onclick="closeMenu()">About</a>
       <a href="shop.html" onclick="closeMenu()">Shop</a>
-      <a href="player-login.html" onclick="closeMenu()">Login / Register</a>
+      <a href="about.html" onclick="closeMenu()">About NXT</a>
       <a href="sponsors.html" onclick="closeMenu()">Partnerships</a>
-      <a href="https://discord.gg/Bxsw3Aam2" target="_blank" rel="noreferrer" onclick="closeMenu()">Discord</a>
-    </div>
+      <a href="player-login.html" onclick="closeMenu()">Login / Register</a>
+      <a href="https://discord.gg/Bxsw3Aam2" target="_blank" rel="noreferrer" onclick="closeMenu()">Discord ↗</a>
+    </nav>
 
     <main>
-      <section class="hero">
-        <div class="hero-bg" aria-hidden="true"></div>
-        <div class="hero-copy">
-          <div class="eyebrow">South African gaming &amp; creators</div>
-          <h1>The next generation<br>of gaming<br><em>starts here.</em></h1>
-          <p class="lead">NXT brings gamers, streamers and content creators together — competitions, collaboration and community across South Africa.</p>
-          <div class="actions">
-            <a class="button" href="tournaments.html">Explore tournaments</a>
-            <a class="button outline" href="creators.html">Meet creators</a>
-            <a class="button outline" href="player-login.html">Join NXT</a>
+      <section class="nxt-lv-hero">
+        <div class="nxt-lv-hero-grid" aria-hidden="true"></div>
+        <div class="nxt-lv-hero-glow" aria-hidden="true"></div>
+        <div class="nxt-lv-hero-content">
+          <div class="nxt-lv-hero-copy">
+            <div class="nxt-lv-kicker"><span class="nxt-lv-live-dot"></span> SOUTH AFRICA <i>·</i> GAMING <i>·</i> CREATORS</div>
+            <h1>THE NEXT<br>GENERATION OF<br><span>GAMING &amp; CREATORS.</span></h1>
+            <p class="nxt-lv-lead">One platform. One community. Endless possibilities. NXT brings South African gamers, streamers and content creators together.</p>
+            <div class="nxt-lv-actions">
+              <a class="button nxt-lv-primary" href="player-login.html">Join NXT <span aria-hidden="true">↗</span></a>
+              <a class="button nxt-lv-secondary" href="tournaments.html">Explore NXT <span aria-hidden="true">→</span></a>
+            </div>
+            <div class="nxt-lv-proof"><span></span> A platform made for the next wave.</div>
           </div>
-          <div class="micro">Competition · Creators · Community</div>
+          <div class="nxt-lv-hero-art" aria-label="NXT gaming and creator community branding">
+            <div class="nxt-lv-art-ring nxt-lv-ring-one"></div>
+            <div class="nxt-lv-art-ring nxt-lv-ring-two"></div>
+            <div class="nxt-lv-art-grid"></div>
+            <img src="NXT_Logo.webp" alt="NXT logo" width="480" height="480" fetchpriority="high">
+            <span class="nxt-lv-art-index">NXT / 001</span>
+            <span class="nxt-lv-art-label">PLAY <b>·</b> CREATE <b>·</b> CONNECT</span>
+          </div>
+          <div class="nxt-lv-hero-caption"><span>01 — SOUTH AFRICA</span><span>BUILT FOR WHAT'S NEXT</span><span>NXT COMMUNITY</span></div>
         </div>
-        <div class="visual visual-logo">
-          <img class="nxt-logo-img" src="NXT_Logo.webp" alt="NXT logo" width="480" height="480" decoding="async">
-        </div>
+        <a class="nxt-lv-scroll" href="#community"><span>↓</span> SCROLL TO EXPLORE</a>
       </section>
 
-      <div class="stats">
-        <div class="stat"><b>Compete</b><span>Multi-game tournaments</span></div>
-        <div class="stat"><b>Create</b><span>Creator network &amp; profiles</span></div>
-        <div class="stat"><b>Connect</b><span>SA community on Discord</span></div>
+      <div class="nxt-lv-ribbon" aria-label="NXT platform pillars">
+        <span>COMPETITION</span><i></i><span>CREATOR NETWORK</span><i></i><span>COMMUNITY</span><i></i><span>OPPORTUNITY</span><i></i><span>MADE IN SOUTH AFRICA</span>
       </div>
 
-      <section class="section about-strip">
-        <div class="sectionhead">
-          <div>
-            <div class="kicker">About NXT</div>
-            <h2>One platform for players and creators</h2>
-          </div>
+      <section class="nxt-lv-section nxt-lv-intro" id="community">
+        <div class="nxt-lv-section-top"><span class="nxt-lv-eyebrow"><i></i> THE NXT MOVEMENT</span><span class="nxt-lv-index">01 / THE COMMUNITY</span></div>
+        <div class="nxt-lv-intro-layout">
+          <h2>A HOME FOR<br>EVERY KIND OF<br><span>PLAYER.</span></h2>
+          <div class="nxt-lv-intro-copy"><p class="nxt-lv-intro-lead">We are more than a tournament. We’re bringing the people behind South African gaming and content closer together.</p><p>A place to compete, build an audience, find your people, and turn your next idea into something real.</p><a class="nxt-lv-text-link" href="about.html">Get to know NXT <span>↗</span></a></div>
         </div>
-        <p class="lead" style="max-width:640px;margin:0">We host competitions, grow creator careers and open partnership doors — without treating gamers or creators as an afterthought. Built in South Africa, for the local scene.</p>
-        <div class="actions" style="margin-top:20px">
-          <a class="button outline" href="about.html">Our story</a>
-          <a class="button outline" href="creator-apply.html">Apply as a creator</a>
-        </div>
-      </section>
-
-      <section class="section">
-        <div class="sectionhead">
-          <div>
-            <div class="kicker">Featured tournaments</div>
-            <h2>Competitions live on NXT</h2>
-          </div>
-          <a class="button outline" href="tournaments.html">View all</a>
-        </div>
-        <div class="grid-3" id="home-tournaments">
-          <div class="empty-state">Loading open tournaments…</div>
+        <div class="nxt-lv-community-grid">
+          <article class="nxt-lv-community-card"><div class="nxt-lv-card-meta"><span>01 / COMPETE</span><b>01</b></div><div class="nxt-lv-card-icon">◈</div><h3>GAMERS</h3><p>Find your next match, meet your squad, and give your game somewhere to grow.</p><a href="tournaments.html">Find your next game <span>↗</span></a></article>
+          <article class="nxt-lv-community-card"><div class="nxt-lv-card-meta"><span>02 / CREATE</span><b>02</b></div><div class="nxt-lv-card-icon">✳</div><h3>CREATORS</h3><p>Build your presence, meet collaborators and find new opportunities to create.</p><a href="creators.html">Explore the network <span>↗</span></a></article>
+          <article class="nxt-lv-community-card"><div class="nxt-lv-card-meta"><span>03 / GO LIVE</span><b>03</b></div><div class="nxt-lv-card-icon">◉</div><h3>STREAMERS</h3><p>Grow your audience and create alongside a community that backs your next move.</p><a href="creator-apply.html">Find your people <span>↗</span></a></article>
         </div>
       </section>
 
-      <section class="section">
-        <div class="sectionhead">
-          <div>
-            <div class="kicker">Featured creators</div>
-            <h2>Faces of the network</h2>
-          </div>
-          <a class="button outline" href="creators.html">All creators</a>
-        </div>
-        <div class="cards" id="home-creators"><div class="empty-state">Loading creators…</div></div>
+      <section class="nxt-lv-section nxt-lv-listing" id="tournaments">
+        <div class="nxt-lv-heading"><div><span class="nxt-lv-eyebrow"><i></i> THE COMPETITIVE SIDE</span><h2>NEXT UP: <span>GAME ON.</span></h2><p>Join the lobby. Play your way. Find an event that gets you in the game.</p></div><a class="nxt-lv-outline-link" href="tournaments.html">All tournaments ↗</a></div>
+        <div class="nxt-lv-dynamic-grid" id="home-tournaments"><div class="empty-state">Loading open tournaments…</div></div>
       </section>
 
-      <section class="section">
-        <div class="sectionhead">
-          <div>
-            <div class="kicker">Community</div>
-            <h2>YOUR COMMUNITY.<br>YOUR GAME. YOUR NEXT MOVE.</h2>
-          </div>
-          <p>NXT connects South African gamers and creators in one place — competitions, collaboration and Discord-first culture.</p>
-        </div>
-        <div class="actions">
-          <a class="button" href="https://discord.gg/Bxsw3Aam2" target="_blank" rel="noreferrer">Join Discord</a>
-          <a class="button outline" href="community.html">Community hub</a>
+      <section class="nxt-lv-section nxt-lv-listing" id="creators">
+        <div class="nxt-lv-heading"><div><span class="nxt-lv-eyebrow"><i></i> THE PEOPLE MAKE IT</span><h2>THE NXT <span>CREATOR NETWORK.</span></h2><p>The personalities, storytellers and communities moving South African gaming forward.</p></div><a class="nxt-lv-outline-link" href="creators.html">Meet the creators ↗</a></div>
+        <div class="nxt-lv-dynamic-grid" id="home-creators"><div class="empty-state">Loading creators…</div></div>
+      </section>
+
+      <section class="nxt-lv-ecosystem nxt-lv-section">
+        <div class="nxt-lv-ecosystem-heading"><span class="nxt-lv-eyebrow"><i></i> ONE CONNECTED PLATFORM</span><h2>MORE ROOM<br>TO <span>LEVEL UP.</span></h2><p>Everything that moves a gaming community forward, working together.</p></div>
+        <div class="nxt-lv-ecosystem-list">
+          <a href="tournaments.html"><b>01</b><strong>Tournaments</strong><span>Play for the moment.</span><i>↗</i></a>
+          <a href="creators.html"><b>02</b><strong>Creator network</strong><span>Build your next chapter.</span><i>↗</i></a>
+          <a href="community.html"><b>03</b><strong>Live community</strong><span>Find your people.</span><i>↗</i></a>
+          <a href="sponsors.html"><b>04</b><strong>Brand partnerships</strong><span>Make ideas happen.</span><i>↗</i></a>
+          <a href="shop.html"><b>05</b><strong>NXT Supply</strong><span>Wear what’s next.</span><i>↗</i></a>
         </div>
       </section>
 
-      <section class="section">
-        <div class="banner">
-          <div>
-            <div class="kicker">Partnerships</div>
-            <h2 style="margin:8px 0">LET'S BUILD WHAT'S NEXT.</h2>
-            <p class="muted" style="margin:0;max-width:480px">Connect with NXT and explore opportunities to support South African gaming and content creation.</p>
-          </div>
-          <div class="actions">
-            <a class="button" href="sponsors.html">Become a Partner</a>
-            <a class="button outline" href="contact.html">Work With NXT</a>
-          </div>
-        </div>
+      <section class="nxt-lv-partner nxt-lv-section" id="partnerships">
+        <div class="nxt-lv-partner-mark" aria-hidden="true">N<span>×</span>T</div>
+        <div class="nxt-lv-partner-copy"><span class="nxt-lv-eyebrow"><i></i> PARTNERSHIPS · SPONSORSHIPS</span><h2>LET’S BUILD<br>SOMETHING <span>BIGGER.</span></h2><p>NXT works with brands and organisations ready to support the next generation of gaming and content creation in South Africa.</p><a class="button nxt-lv-primary" href="sponsors.html">Partner with NXT ↗</a></div>
+        <div class="nxt-lv-partner-foot"><span>FOR BRANDS THAT THINK AHEAD</span><a href="contact.html">GET IN TOUCH ↗</a></div>
       </section>
     </main>
 
-    <footer class="site-footer-grid">
-      <div>
-        <a class="brand" href="index.html">NXT<span>.</span></a>
-        <p class="muted" style="margin:12px 0 0;font-size:14px;max-width:280px">Bringing content creators together for South Africa.</p>
-      </div>
-      <div>
-        <h4>Platform</h4>
-        <a href="tournaments.html">Tournaments</a>
-        <a href="creators.html">Creators</a>
-        <a href="community.html">Community</a>
-        <a href="shop.html">Shop</a>
-      </div>
-      <div>
-        <h4>Company</h4>
-        <a href="about.html">About NXT</a>
-        <a href="sponsors.html">Partnerships</a>
-        <a href="contact.html">Contact</a>
-        <a href="collab.html">Collab board</a>
-      </div>
-      <div>
-        <h4>Account</h4>
-        <a href="player-login.html">Login / Register</a>
-        <a href="player-dashboard.html">Player dashboard</a>
-        <a href="creator-apply.html">Apply as creator</a>
-        <a href="privacy.html">Privacy</a>
-        <a href="terms.html">Terms</a>
-        <a href="refund-policy.html">Refunds</a>
-        <a href="shipping-policy.html">Shipping</a>
-      </div>
+    <footer class="nxt-lv-footer">
+      <div class="nxt-lv-footer-main"><div><a class="brand nxt-lv-brand" href="index.html">NXT<span>.</span></a><p>Bringing content creators together for South Africa.</p><a class="nxt-lv-discord" href="https://discord.gg/Bxsw3Aam2" target="_blank" rel="noreferrer">JOIN THE COMMUNITY ↗</a></div>
+        <div><h4>PLATFORM</h4><a href="tournaments.html">Tournaments</a><a href="creators.html">Creators</a><a href="community.html">Community</a><a href="shop.html">Shop</a></div>
+        <div><h4>COMPANY</h4><a href="about.html">About NXT</a><a href="sponsors.html">Partnerships</a><a href="contact.html">Contact</a><a href="collab.html">Collab board</a></div>
+        <div><h4>ACCOUNT</h4><a href="player-login.html">Login / Register</a><a href="player-dashboard.html">Player dashboard</a><a href="creator-apply.html">Apply as creator</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></div>
+      </div><div class="nxt-lv-footer-bottom"><span>© 2026 NXT · SOUTH AFRICA</span><span>PRIMARY CURRENCY ZAR</span><span>PLAY · CREATE · CONNECT</span></div>
     </footer>
-    <div class="footer" style="border:0;padding-top:0">
-      <span>© 2026 NXT · South Africa</span>
-      <span>Primary currency ZAR</span>
-    </div>
   </div>
 
   <div class="toast" id="toast" role="status"></div>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js"></script>
-  <script>
-    document.addEventListener('DOMContentLoaded', () => { initHomePage(); });
-  </script>
+  <script>document.addEventListener('DOMContentLoaded', () => { initHomePage(); });</script>
 </body>
 </html>
