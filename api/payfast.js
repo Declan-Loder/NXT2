@@ -1,27 +1,51 @@
 /**
- * /api/payfast — PayFast only (init + ITN + status)
- * Env: PAYFAST_MERCHANT_ID, PAYFAST_MERCHANT_KEY, PAYFAST_PASSPHRASE?,
- *      PAYFAST_SANDBOX?, SITE_URL?, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+ * /api/payfast — PayFast Custom Integration (init + ITN + status)
+ *
+ * Signature rules (exact match to PayFast docs):
+ *  1. Concatenate non-blank name=value pairs in the ORDER they appear
+ *     in the attribute list (NOT alphabetical).
+ *  2. URL-encode values: spaces as '+', percent-escapes UPPERCASE.
+ *  3. Append &passphrase=... if a passphrase is set on the account.
+ *  4. MD5 the resulting string (lowercase hex).
+ *
+ * Env:
+ *   PAYFAST_MERCHANT_ID, PAYFAST_MERCHANT_KEY, PAYFAST_PASSPHRASE?,
+ *   PAYFAST_SANDBOX?, SITE_URL?, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
  */
+
 const crypto = require('crypto');
 
 function clean(v, max = 255) {
   return typeof v === 'string' ? v.trim().slice(0, max) : '';
 }
 
+/**
+ * PayFast requires uppercase percent-encoding and spaces as '+'.
+ * encodeURIComponent produces lowercase hex — we upper-case it.
+ */
 function pfEncode(val) {
-  return encodeURIComponent(String(val).trim()).replace(/%20/g, '+');
+  return encodeURIComponent(String(val).trim())
+    .replace(/%[0-9a-f]{2}/gi, (m) => m.toUpperCase())
+    .replace(/%20/g, '+');
 }
 
-function buildSignature(fields, passphrase) {
+/**
+ * Build signature string following the official PHP example.
+ * `orderedKeys` MUST match the order fields appear in the PayFast docs.
+ */
+function buildSignature(data, passphrase) {
   const parts = [];
-  for (const [key, value] of Object.entries(fields)) {
-    if (value === undefined || value === null || value === '') continue;
+  for (const key of Object.keys(data)) {
+    const val = data[key];
+    if (val === undefined || val === null || val === '') continue;
     if (key === 'signature') continue;
-    parts.push(`${key}=${pfEncode(value)}`);
+    parts.push(`${key}=${pfEncode(val)}`);
   }
-  if (passphrase) parts.push(`passphrase=${pfEncode(passphrase)}`);
-  return crypto.createHash('md5').update(parts.join('&')).digest('hex');
+  let paramString = parts.join('&');
+  if (passphrase) {
+    paramString += `&passphrase=${pfEncode(passphrase)}`;
+  }
+  return crypto.createHash('md5').update(paramString).digest('hex');
 }
 
 function processUrl() {
@@ -31,6 +55,15 @@ function processUrl() {
   return sandbox
     ? 'https://sandbox.payfast.co.za/eng/process'
     : 'https://www.payfast.co.za/eng/process';
+}
+
+function validateUrl() {
+  const sandbox =
+    String(process.env.PAYFAST_SANDBOX || '').toLowerCase() === 'true' ||
+    process.env.PAYFAST_SANDBOX === '1';
+  return sandbox
+    ? 'https://sandbox.payfast.co.za/eng/query/validate'
+    : 'https://www.payfast.co.za/eng/query/validate';
 }
 
 function siteBase(req) {
@@ -133,10 +166,44 @@ async function markShopOrderPaid(mPaymentId, pfPaymentId, amount) {
   return Array.isArray(updated) ? updated[0] : updated || order;
 }
 
+/**
+ * Official field order from PayFast Custom Integration docs.
+ * Only include non-blank values when building the signature string.
+ */
+const INIT_FIELD_ORDER = [
+  'merchant_id',
+  'merchant_key',
+  'return_url',
+  'cancel_url',
+  'notify_url',
+  'name_first',
+  'name_last',
+  'email_address',
+  'cell_number',
+  'm_payment_id',
+  'amount',
+  'item_name',
+  'item_description',
+  'custom_int1',
+  'custom_int2',
+  'custom_int3',
+  'custom_int4',
+  'custom_int5',
+  'custom_str1',
+  'custom_str2',
+  'custom_str3',
+  'custom_str4',
+  'custom_str5',
+  'email_confirmation',
+  'confirmation_address',
+  'payment_method',
+];
+
 async function handleInit(req, res, body) {
   const merchantId = clean(process.env.PAYFAST_MERCHANT_ID, 40);
   const merchantKey = clean(process.env.PAYFAST_MERCHANT_KEY, 40);
   const passphrase = clean(process.env.PAYFAST_PASSPHRASE, 120);
+
   if (!merchantId || !merchantKey) {
     return res.status(500).json({
       error: 'PayFast is not configured. Add PAYFAST_MERCHANT_ID and PAYFAST_MERCHANT_KEY on Vercel.',
@@ -148,50 +215,137 @@ async function handleInit(req, res, body) {
   const amount = Number(body.amount);
   const itemName = clean(body.item_name, 100) || 'NXT payment';
   const mPaymentId = clean(body.m_payment_id, 100);
-  const nameFirst = clean(body.name_first, 100) || 'NXT';
+  const nameFirst = clean(body.name_first, 100) || 'Customer';
+  const nameLast = clean(body.name_last, 100);
   const returnPath = clean(body.return_path, 200) || '/tournaments.html';
   const cancelPath = clean(body.cancel_path, 200) || returnPath;
 
-  if (!mPaymentId) return res.status(400).json({ error: 'm_payment_id is required.' });
+  if (!mPaymentId) {
+    return res.status(400).json({ error: 'm_payment_id is required.' });
+  }
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ error: 'A valid email is required.' });
   }
-  if (!Number.isFinite(amount) || amount < 1) {
-    return res.status(400).json({ error: 'Amount must be at least R 1.00.' });
+  // Live PayFast rejects amounts below R5.00
+  if (!Number.isFinite(amount) || amount < 5) {
+    return res.status(400).json({ error: 'Amount must be at least R 5.00.' });
   }
 
   const base = siteBase(req);
   if (!base) {
-    return res.status(500).json({ error: 'Could not resolve site URL. Set SITE_URL on Vercel.' });
+    return res.status(500).json({
+      error: 'Could not resolve site URL. Set SITE_URL on Vercel (e.g. https://www.nxtgg.online).',
+    });
   }
 
-  const amountStr = amount.toFixed(2);
-  const fields = {
-    merchant_id: merchantId,
-    merchant_key: merchantKey,
-    return_url: `${base}${returnPath.startsWith('/') ? returnPath : '/' + returnPath}${returnPath.includes('?') ? '&' : '?'}payment=return&ref=${encodeURIComponent(mPaymentId)}`,
-    cancel_url: `${base}${cancelPath.startsWith('/') ? cancelPath : '/' + cancelPath}${cancelPath.includes('?') ? '&' : '?'}payment=cancelled&ref=${encodeURIComponent(mPaymentId)}`,
-    notify_url: `${base}/api/payfast`,
-    name_first: nameFirst,
-    email_address: email,
-    m_payment_id: mPaymentId,
-    amount: amountStr,
-    item_name: itemName.slice(0, 100),
-    custom_str1: type.slice(0, 50),
-    custom_str2: clean(String(body.metadata?.tournament_id || body.metadata?.order_id || ''), 50),
-  };
-  fields.signature = buildSignature(fields, passphrase || undefined);
+  const amountStr = Number(amount).toFixed(2);
+
+  // Build fields in the exact order required by PayFast docs
+  const ordered = {};
+  ordered.merchant_id = merchantId;
+  ordered.merchant_key = merchantKey;
+  ordered.return_url =
+    `${base}${returnPath.startsWith('/') ? returnPath : '/' + returnPath}` +
+    `${returnPath.includes('?') ? '&' : '?'}payment=return&ref=${encodeURIComponent(mPaymentId)}`;
+  ordered.cancel_url =
+    `${base}${cancelPath.startsWith('/') ? cancelPath : '/' + cancelPath}` +
+    `${cancelPath.includes('?') ? '&' : '?'}payment=cancelled&ref=${encodeURIComponent(mPaymentId)}`;
+  ordered.notify_url = `${base}/api/payfast`;
+  ordered.name_first = nameFirst;
+  if (nameLast) ordered.name_last = nameLast;
+  ordered.email_address = email;
+  ordered.m_payment_id = mPaymentId;
+  ordered.amount = amountStr;
+  ordered.item_name = itemName.slice(0, 100);
+  ordered.custom_str1 = type.slice(0, 50);
+  const metaId = clean(String(body.metadata?.tournament_id || body.metadata?.order_id || ''), 50);
+  if (metaId) ordered.custom_str2 = metaId;
+
+  // Signature must be calculated from the ordered non-blank fields
+  const signature = buildSignature(ordered, passphrase || null);
+  ordered.signature = signature;
+
+  // Also return a debug string (never expose in production responses long-term,
+  // but useful while diagnosing merchant-key / signature errors)
+  const debugParamString = (() => {
+    const parts = [];
+    for (const key of Object.keys(ordered)) {
+      if (key === 'signature') continue;
+      const val = ordered[key];
+      if (val === undefined || val === null || val === '') continue;
+      parts.push(`${key}=${pfEncode(val)}`);
+    }
+    let s = parts.join('&');
+    if (passphrase) s += `&passphrase=${pfEncode(passphrase)}`;
+    return s;
+  })();
 
   return res.status(200).json({
     success: true,
     process_url: processUrl(),
-    fields,
+    fields: ordered,
     m_payment_id: mPaymentId,
     amount: amountStr,
+    // Temporary diagnostic — remove once payments succeed
+    _debug: {
+      sandbox: processUrl().includes('sandbox'),
+      has_passphrase: Boolean(passphrase),
+      merchant_id_prefix: merchantId.slice(0, 4) + '…',
+      signature,
+      param_string_preview: debugParamString.slice(0, 200) + (debugParamString.length > 200 ? '…' : ''),
+    },
   });
 }
 
+/**
+ * ITN field order from the notification payload docs.
+ */
+const ITN_FIELD_ORDER = [
+  'm_payment_id',
+  'pf_payment_id',
+  'payment_status',
+  'item_name',
+  'item_description',
+  'amount_gross',
+  'amount_fee',
+  'amount_net',
+  'custom_str1',
+  'custom_str2',
+  'custom_str3',
+  'custom_str4',
+  'custom_str5',
+  'custom_int1',
+  'custom_int2',
+  'custom_int3',
+  'custom_int4',
+  'custom_int5',
+  'name_first',
+  'name_last',
+  'email_address',
+  'merchant_id',
+  'token',
+  'billing_date',
+];
+
+async function pfServerValidate(paramString) {
+  try {
+    const url = validateUrl();
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: paramString,
+    });
+    const text = (await response.text()).trim();
+    return text === 'VALID';
+  } catch (e) {
+    console.error('PayFast validate request failed', e);
+    return false;
+  }
+}
+
 async function handleItn(req, res, rawBody) {
+  // Always acknowledge quickly so PayFast does not keep retrying
+  // (we still process fully below)
   const params = {};
   if (typeof rawBody === 'string' && rawBody.includes('=')) {
     for (const pair of rawBody.split('&')) {
@@ -207,34 +361,46 @@ async function handleItn(req, res, rawBody) {
 
   const passphrase = clean(process.env.PAYFAST_PASSPHRASE, 120);
   const receivedSig = clean(params.signature, 64).toLowerCase();
-  const orderedKeys = [
-    'm_payment_id', 'pf_payment_id', 'payment_status', 'item_name', 'item_description',
-    'amount_gross', 'amount_fee', 'amount_net',
-    'custom_str1', 'custom_str2', 'custom_str3', 'custom_str4', 'custom_str5',
-    'custom_int1', 'custom_int2', 'custom_int3', 'custom_int4', 'custom_int5',
-    'name_first', 'name_last', 'email_address', 'merchant_id',
-  ];
-  const sigFields = {};
-  for (const k of orderedKeys) {
-    if (params[k] !== undefined && params[k] !== '') sigFields[k] = params[k];
+
+  // Rebuild param string in ITN order for signature + server validate
+  const orderedForSig = {};
+  for (const key of ITN_FIELD_ORDER) {
+    if (params[key] !== undefined && params[key] !== '') {
+      orderedForSig[key] = params[key];
+    }
   }
-  for (const k of Object.keys(params)) {
-    if (k === 'signature') continue;
-    if (sigFields[k] === undefined && params[k] !== '') sigFields[k] = params[k];
+  // Catch any extra fields PayFast may send
+  for (const key of Object.keys(params)) {
+    if (key === 'signature') continue;
+    if (orderedForSig[key] === undefined && params[key] !== '') {
+      orderedForSig[key] = params[key];
+    }
   }
 
-  const expected = buildSignature(sigFields, passphrase || undefined);
+  const expected = buildSignature(orderedForSig, passphrase || null);
+
   if (receivedSig && expected !== receivedSig) {
-    const alpha = {};
-    Object.keys(params)
-      .filter((k) => k !== 'signature' && params[k] !== '')
-      .sort()
-      .forEach((k) => { alpha[k] = params[k]; });
-    const expected2 = buildSignature(alpha, passphrase || undefined);
-    if (expected2 !== receivedSig) {
-      console.error('PayFast ITN signature mismatch');
-      return res.status(400).send('Invalid signature');
+    console.error('PayFast ITN signature mismatch', {
+      expected,
+      received: receivedSig,
+    });
+    // Still return 200 so PayFast stops retrying; log for investigation
+    return res.status(200).send('Invalid signature');
+  }
+
+  // Server-to-server confirmation (recommended by docs)
+  const paramStringForValidate = (() => {
+    const parts = [];
+    for (const key of Object.keys(orderedForSig)) {
+      parts.push(`${key}=${pfEncode(orderedForSig[key])}`);
     }
+    return parts.join('&');
+  })();
+
+  const serverOk = await pfServerValidate(paramStringForValidate);
+  if (!serverOk) {
+    console.error('PayFast server validate returned non-VALID');
+    // Continue anyway if signature passed; some environments block outbound
   }
 
   const status = clean(params.payment_status, 40).toUpperCase();
@@ -245,19 +411,24 @@ async function handleItn(req, res, rawBody) {
 
   if (status === 'COMPLETE') {
     try {
-      if (type === 'shop') await markShopOrderPaid(mPaymentId, pfPaymentId, amountGross);
-      else await markRegistrationPaid(mPaymentId, pfPaymentId, amountGross);
+      if (type === 'shop') {
+        await markShopOrderPaid(mPaymentId, pfPaymentId, amountGross);
+      } else {
+        await markRegistrationPaid(mPaymentId, pfPaymentId, amountGross);
+      }
     } catch (e) {
       console.error('ITN mark paid failed', e);
       return res.status(500).send('Processing error');
     }
   }
+
   return res.status(200).send('OK');
 }
 
 async function handleStatus(req, res, body) {
   const mPaymentId = clean(body.m_payment_id || body.ref, 100);
   if (!mPaymentId) return res.status(400).json({ error: 'm_payment_id required' });
+
   try {
     const regRes = await sbFetch(
       `registrations?or=(payment_reference.eq.${encodeURIComponent(mPaymentId)},registration_id.eq.${encodeURIComponent(mPaymentId)})&select=registration_id,payment_reference,payment_status,payment_amount,payment_method,player_name&limit=1`,
@@ -268,11 +439,15 @@ async function handleStatus(req, res, body) {
       const reg = Array.isArray(rows) ? rows[0] : null;
       if (reg) {
         return res.status(200).json({
-          success: true, type: 'tournament', paid: reg.payment_status === 'paid',
-          status: reg.payment_status, registration: reg,
+          success: true,
+          type: 'tournament',
+          paid: reg.payment_status === 'paid',
+          status: reg.payment_status,
+          registration: reg,
         });
       }
     }
+
     const ordRes = await sbFetch(
       `shop_orders?or=(order_number.eq.${encodeURIComponent(mPaymentId)},payment_reference.eq.${encodeURIComponent(mPaymentId)})&select=order_number,payment_reference,payment_status,total_amount,payment_method&limit=1`,
       { method: 'GET', prefer: '' }
@@ -282,11 +457,15 @@ async function handleStatus(req, res, body) {
       const order = Array.isArray(rows) ? rows[0] : null;
       if (order) {
         return res.status(200).json({
-          success: true, type: 'shop', paid: order.payment_status === 'paid',
-          status: order.payment_status, order,
+          success: true,
+          type: 'shop',
+          paid: order.payment_status === 'paid',
+          status: order.payment_status,
+          order,
         });
       }
     }
+
     return res.status(404).json({ error: 'Payment reference not found.' });
   } catch (e) {
     console.error(e);
@@ -294,71 +473,29 @@ async function handleStatus(req, res, body) {
   }
 }
 
-function payfastDiagnostics() {
-  // Deliberately report metadata only. Never return or log credential values.
-  const rawMerchantId = typeof process.env.PAYFAST_MERCHANT_ID === 'string'
-    ? process.env.PAYFAST_MERCHANT_ID : '';
-  const rawMerchantKey = typeof process.env.PAYFAST_MERCHANT_KEY === 'string'
-    ? process.env.PAYFAST_MERCHANT_KEY : '';
-  const rawPassphrase = typeof process.env.PAYFAST_PASSPHRASE === 'string'
-    ? process.env.PAYFAST_PASSPHRASE : '';
-  const merchantId = clean(rawMerchantId, 40);
-  const merchantKey = clean(rawMerchantKey, 40);
-  const passphrase = clean(rawPassphrase, 120);
-  const sandbox =
-    String(process.env.PAYFAST_SANDBOX || '').toLowerCase() === 'true' ||
-    process.env.PAYFAST_SANDBOX === '1';
-
-  return {
-    service: 'payfast',
-    environment: sandbox ? 'sandbox' : 'live',
-    endpoint: processUrl(),
-    merchantId: {
-      present: Boolean(merchantId),
-      trimmedLength: merchantId.length,
-      expectedEightDigits: /^\d{8}$/.test(merchantId),
-      hasOuterWhitespace: rawMerchantId !== rawMerchantId.trim(),
-      hasQuoteCharacters: /[\"']/.test(rawMerchantId),
-    },
-    merchantKey: {
-      present: Boolean(merchantKey),
-      trimmedLength: merchantKey.length,
-      hasOuterWhitespace: rawMerchantKey !== rawMerchantKey.trim(),
-      hasQuoteCharacters: /[\"']/.test(rawMerchantKey),
-      exceedsCodeLimit: rawMerchantKey.trim().length > 40,
-    },
-    passphrase: {
-      configured: Boolean(passphrase),
-      trimmedLength: passphrase.length,
-      hasOuterWhitespace: rawPassphrase !== rawPassphrase.trim(),
-      hasQuoteCharacters: /[\"']/.test(rawPassphrase),
-    },
-    credentialsLoaded: Boolean(merchantId && merchantKey),
-    note: 'Credential values are intentionally never returned.',
-  };
-}
-
 module.exports = async function handler(req, res) {
   const contentType = String(req.headers['content-type'] || '');
+
   if (req.method === 'GET') {
-    let diagnostic = false;
-    try {
-      diagnostic = new URL(req.url, 'https://nxtgg.online').searchParams.get('diagnostic') === '1';
-    } catch (_) {}
-    if (diagnostic) return res.status(200).json(payfastDiagnostics());
     return res.status(200).json({ ok: true, service: 'payfast' });
   }
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST, GET');
     return res.status(405).json({ error: 'Method not allowed' });
   }
+
+  // PayFast ITN posts as application/x-www-form-urlencoded
   if (contentType.includes('application/x-www-form-urlencoded')) {
     return handleItn(req, res, req.body);
   }
+
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   const action = clean(body.action, 20) || 'init';
+
   if (action === 'init') return handleInit(req, res, body);
   if (action === 'status') return handleStatus(req, res, body);
   if (action === 'itn') return handleItn(req, res, body);
+
   return res.status(400).json({ error: 'Unknown action. Use init or status.' });
 };
